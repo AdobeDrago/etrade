@@ -83,6 +83,23 @@ test('explicit structured reference fields change while financial values remain 
   assert.equal(JSON.parse(result.source).data.description, '1.23% for 3 months');
 });
 
+test('a confirmed numeric link in either superscript wrapper remains byte-for-byte unchanged', () => {
+  const set = parseSetSource(JSON.stringify({
+    id: 'homepage', disclosures: [{ disclosureId: 'a', fragment: '/terms/offer' }],
+  }), '/set.json');
+  const plan = renumberPlan(set, [0]);
+  const source = "<body><main><h2><a href='#disclosure-homepage-1' aria-label='Disclosure 1'><sup>1</sup></a></h2><p><sup><a href='#disclosure-homepage-1' aria-label='Disclosure 1'>1</a></sup></p></main></body>";
+  assert.equal(rewriteDisclosureReferences(source, plan).issues.length, 2);
+  const result = rewriteDisclosureReferences(source, plan, { confirmNumeric: true });
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.changes, []);
+  assert.equal(result.source, source);
+  const legacy = source.replaceAll('#disclosure-homepage-1', '#disclosure-a');
+  const updated = rewriteDisclosureReferences(legacy, plan, { confirmNumeric: true });
+  assert.equal(updated.changes.length, 2);
+  assert.deepEqual([...parse(updated.source).querySelectorAll('sup')].map((sup) => sup.textContent), ['1', '1']);
+});
+
 test('schema authoring preserves fragment choices and requires sequence numbers', () => {
   const schema = {
     title: 'Disclosure set', properties: { disclosures: { items: { properties: { disclosureId: { type: 'string', title: 'Identifier', pattern: '^[a-z][a-z0-9]*$' }, fragment: { $ref: '#/$defs/Fragment' } } } } }, $defs: { Fragment: { enum: ['/one', '/two'], enumNames: ['One', 'Two'] } }, custom: true,

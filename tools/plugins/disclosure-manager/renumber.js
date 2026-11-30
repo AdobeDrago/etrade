@@ -151,11 +151,16 @@ function htmlReferences(source, plan, options) {
     // A fully intact generated legacy link carries unambiguous source identity.
     if (plan.mode !== 'sequence' && links.length === tokens.length
       && links.every((link, position) => link.getAttribute('aria-label') === `Disclosure ${tokens[position]}`)) {
-      tokens = links.map((link) => link.getAttribute('href').slice('#disclosure-'.length));
+      tokens = links.map((link, position) => {
+        const key = link.getAttribute('href').slice('#disclosure-'.length);
+        const label = tokens[position];
+        return /^[1-9]\d*$/.test(label) && key === `${plan.namespace}-${label}` ? label : key;
+      });
     }
     const mapped = mappedTokens(tokens, plan, options, issues, `superscript ${index + 1}`);
     if (!mapped) return;
-    const before = sup.outerHTML;
+    const citation = outer || sup;
+    const before = citation.outerHTML;
     replaceText(sup, mapped.map((result) => result.value));
     links.forEach((link, position) => {
       const result = mapped[position] || mapped[0];
@@ -163,7 +168,7 @@ function htmlReferences(source, plan, options) {
       if (link.hasAttribute('aria-label')) link.setAttribute('aria-label', `Disclosure ${result.number}`);
     });
     if (sup.hasAttribute('data-disclosure-ids')) sup.dataset.disclosureIds = mapped.map((result) => result.value).join(',');
-    if (before !== sup.outerHTML || outer) changes.push({ before: tokens.join(','), after: mapped.map((result) => result.value).join(','), location: `superscript ${index + 1}` });
+    if (before !== citation.outerHTML) changes.push({ before: tokens.join(','), after: mapped.map((result) => result.value).join(','), location: `superscript ${index + 1}` });
   });
   doc.querySelectorAll('main a[href]').forEach((link) => {
     if (excluded(link) || link.closest('sup') || link.querySelector('sup')) return;

@@ -1,5 +1,6 @@
-import { readSource, sourceUrl } from './model.js';
+import { parseSetSource, readSource, sourceUrl } from './model.js';
 import { readSiteInventory } from './inventory.js';
+import { renumberPlan } from './renumber.js';
 
 const ROOT = '/.da/disclosure-manager/renumber-jobs';
 const STATUSES = new Set(['prepared', 'writing', 'complete', 'restoring', 'restored', 'recovery-required']);
@@ -81,6 +82,22 @@ export async function readOperation(context, setPath, request) {
   return operation;
 }
 
+// For an in-order legacy conversion, already-numbered citations keep the same meaning.
+function canReviewCurrentSources(operation, sources) {
+  if (operation.status !== 'recovery-required' || sources.at(-1).state !== 'original'
+    || !sources.some(({ state }) => state === 'changed')) return false;
+  if (!sources.every(({ state }, index) => state === 'original' || state === 'unchanged'
+    || (state === 'changed' && operation.writes[index].kind === 'citations'
+      && operation.writes[index].state === 'conflict'))) return false;
+  const set = operation.writes.at(-1);
+  try {
+    const model = parseSetSource(set.original, set.path);
+    const conversion = renumberPlan(model, model.data.disclosures.map((_, index) => index));
+    return conversion.mode === 'stable' && conversion.setSource === set.target
+      && JSON.stringify([...conversion.mapping]) === JSON.stringify(operation.mapping);
+  } catch { return false; }
+}
+
 // Journal checkpoints may lag a source write or rollback. Opening the panel is read-only.
 export async function inspectRecovery(context, operation, request) {
   const sources = [];
@@ -103,7 +120,7 @@ export async function inspectRecovery(context, operation, request) {
   let outcome;
   if (changed.every(({ state }) => state === 'original')) outcome = 'restored';
   else if (changed.every(({ state }) => state === 'target')) outcome = 'complete';
-  return { sources, outcome };
+  return { sources, outcome, canReviewCurrent: canReviewCurrentSources(operation, sources) };
 }
 
 function notify(options, phase, path, index, total) {
@@ -199,7 +216,18 @@ export async function applyOperation(context, plan, request, options = {}) {
   if (plan.issues?.length) throw new Error('Resolve every audit issue before saving.');
   validateWrites(context, plan);
   const previous = await readOperation(context, plan.setPath, request);
-  if (previous && !['complete', 'restored'].includes(previous.status)) {
+  if (plan.replacesOperationId) {
+    const set = plan.writes.at(-1);
+    const priorSet = previous?.writes.at(-1);
+    const reviewedPaths = new Set(plan.guards?.map(({ path }) => path));
+    if (previous?.id !== plan.replacesOperationId || set.original !== priorSet?.original
+      || set.target !== priorSet.target
+      || previous.writes.some(({ path }) => !reviewedPaths.has(path))
+      || JSON.stringify(plan.mapping) !== JSON.stringify(previous.mapping)
+      || !(await inspectRecovery(context, previous, request)).canReviewCurrent) {
+      throw new Error('The interrupted conversion changed. Refresh before reviewing current sources.');
+    }
+  } else if (previous && !['complete', 'restored'].includes(previous.status)) {
     throw new Error('An unfinished operation needs recovery before a new reorder.');
   }
   await verifyInventory(context, plan.inventory, request);
@@ -233,6 +261,12 @@ export async function applyOperation(context, plan, request, options = {}) {
       path: guard.path, hash: await hash(guard.original),
     }))),
   };
+  if (plan.replacesOperationId) {
+    const current = await readOperation(context, plan.setPath, request);
+    if (JSON.stringify(current) !== JSON.stringify(previous)) {
+      throw new Error('Another author updated the recovery record. Refresh before saving.');
+    }
+  }
   await persist(context, operation, request);
   try { await options.onPrepared?.(operation); } catch {
     // Author-view availability must not invalidate the durable source operation.

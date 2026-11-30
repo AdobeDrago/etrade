@@ -52,6 +52,8 @@ DA's Source API writes individual documents. The tool checks exact source snapsh
 
 If a save fails, the tool restores only sources still matching that operation's output. Collaborator edits are preserved and reported. Reopening the manager compares the saved documents with their original and reordered versions. You can browse the list, audit the page, and copy a reference from the saved order during recovery. Recheck copied numbers after a reorder. Expand **Review interrupted numbering change** to see each source. The panel indicates when all sources already match the original or reviewed version. Choose **Resume change** to finish the reorder or **Restore original sources** to undo its writes. Reordering and direct insertion are available again once recovery finishes. A timed-out POST is checked by reading its actual result, so a permutation is not applied twice.
 
+If a same-order letter-to-number conversion stops because a page changed, the manager can offer **Review current sources**. The set must still match its original snapshot, and every earlier source must be restored or independently edited. Review the latest saved pages and confirm any numeric superscripts again. Saving the new review archives the interrupted operation with its original snapshots.
+
 These checks are optimistic; the API has no multi-document transaction or atomic edit lock. Authors should wait for the reviewed batch to finish before editing its sources. Review the entire changed batch before previewing or publishing.
 
 ## Schema rollout

@@ -9,10 +9,12 @@ import { DOMParser as ProseParser, Schema } from 'prosemirror-model';
 import { EditorState } from 'prosemirror-state';
 import {
   auditReferences, orderedEntries, pageDisclosurePath, parseSetSource,
-  referenceMarkup, reorderedSource, resolveSetPath, saveOrder, sourceUrl, validateSet,
+  readSource, referenceMarkup, reorderedSource, resolveSetPath, saveOrder, sourceUrl, validateSet,
 } from '../tools/plugins/disclosure-manager/model.js';
 import { footerEntries, footerPreview, previewContent } from '../tools/plugins/disclosure-manager/preview.js';
 import demoSdk from '../tools/plugins/disclosure-manager/demo.js';
+import { planAffectedSources } from '../tools/plugins/disclosure-manager/inventory.js';
+import { applyOperation, inspectRecovery, readOperation } from '../tools/plugins/disclosure-manager/operations.js';
 
 // linkedom needs an explicit html wrapper; browser DOMParser adds one automatically.
 class BrowserParser {
@@ -594,11 +596,66 @@ test('reopening with an unfinished demo operation offers recovery and blocks a n
   const { document } = await uiHarness('&recovery=1');
   const byId = (id) => document.getElementById(id);
   assert.equal(byId('recovery').hidden, false);
+  assert.equal(byId('review-current').hidden, true);
   assert.match(byId('recovery-paths').textContent, /edited separately/);
   assert.match(byId('recovery-paths').textContent, /\/home/);
   assert.equal(byId('save').disabled, true);
   assert.equal(byId('resume-operation').disabled, false);
   assert.equal(byId('restore-operation').disabled, false);
+});
+
+test('a rolled-back in-order conversion can review the edited homepage and keep its newest text', async () => {
+  const set = '/disclosures/sets/homepage.json';
+  let interrupted;
+  const { document, sdk, window } = await uiHarness('', async ({ actions, context: site }) => {
+    const original = await readSource(site, set, actions.daFetch);
+    const model = parseSetSource(original, set);
+    const plan = await planAffectedSources(site, model, [0, 1, 2, 3], actions.daFetch);
+    const result = await applyOperation(site, plan, actions.daFetch, {
+      onPrepared: async () => {
+        const home = await readSource(site, '/home', actions.daFetch);
+        const edited = home.replace('</main>', '<p>Latest edit<sup>1</sup></p></main>');
+        await putSource({ context: site, actions }, '/home', edited);
+      },
+    });
+    assert.deepEqual(result.unresolved, ['/home']);
+    interrupted = result.operation;
+    const fresh = await planAffectedSources(site, model, [0, 1, 2, 3], actions.daFetch, {
+      confirmNumeric: true,
+    });
+    fresh.replacesOperationId = 'previous-job';
+    await assert.rejects(applyOperation(site, fresh, actions.daFetch), /interrupted conversion changed/);
+    fresh.replacesOperationId = interrupted.id;
+    const draft = interrupted.writes.find((write) => write.path === '/drafts/offer');
+    await putSource({ context: site, actions }, draft.path, draft.target);
+    const partial = await inspectRecovery(site, interrupted, actions.daFetch);
+    assert.equal(partial.canReviewCurrent, false);
+    await assert.rejects(applyOperation(site, fresh, actions.daFetch), /interrupted conversion changed/);
+    await putSource({ context: site, actions }, draft.path, draft.original);
+  });
+  const byId = (id) => document.getElementById(id);
+  assert.equal(byId('review-current').hidden, false);
+  byId('review-current').click();
+  await until(() => !byId('numeric-confirmation').hidden);
+  assert.match(byId('review-issues').textContent, /positional intent/);
+  byId('cancel-review').click();
+  assert.equal(byId('recovery').hidden, false);
+  assert.equal((await readOperation(sdk.context, set, sdk.actions.daFetch)).id, interrupted.id);
+
+  byId('review-current').click();
+  await until(() => !byId('numeric-confirmation').hidden);
+  byId('confirm-numeric').checked = true;
+  byId('confirm-numeric').dispatchEvent(new window.Event('change'));
+  await until(() => !byId('confirm-save').disabled);
+  byId('confirm-save').click();
+  await until(() => byId('status').classList.contains('success'));
+  const completed = await readOperation(sdk.context, set, sdk.actions.daFetch);
+  assert.equal(completed.status, 'complete');
+  assert.notEqual(completed.id, interrupted.id);
+  assert.deepEqual(completed.mapping, interrupted.mapping);
+  const homepage = await readSource(sdk.context, '/home', sdk.actions.daFetch);
+  assert.match(homepage, /Latest edit<sup>1<\/sup>/);
+  assert.doesNotMatch(homepage, /<sup>offer<\/sup>/);
 });
 
 test('save failures show an author-facing error and preserve the source', async (t) => {

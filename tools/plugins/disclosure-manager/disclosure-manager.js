@@ -95,6 +95,8 @@ function updateControls() {
   byId('order-state').textContent = reviewing ? 'Review changes before saving' : orderState;
   byId('cancel-review').disabled = busy;
   byId('confirm-numeric').disabled = busy;
+  if (recovery) byId('recovery').hidden = reviewing;
+  byId('review-current').disabled = busy || !recovery?.canReviewCurrent;
   byId('resume-operation').disabled = busy || !needsRecovery();
   byId('restore-operation').disabled = busy || !needsRecovery();
   byId('assistant-demo').disabled = busy || !valid() || legacy || needsRecovery() || dirty();
@@ -247,7 +249,11 @@ function renderRecovery(context) {
   };
   byId('recovery').hidden = false;
   const verified = Boolean(recovery.outcome);
-  if (verified) {
+  byId('review-current').hidden = !recovery.canReviewCurrent;
+  if (recovery.canReviewCurrent) {
+    byId('recovery').open = true;
+    byId('recovery-summary').textContent = 'The disclosure set is back in its original order. Review current sources to keep the edited pages and check their citations again.';
+  } else if (verified) {
     byId('recovery-summary').textContent = recovery.outcome === 'complete'
       ? 'All listed sources match the reviewed version. Resume to verify and finish the change.'
       : 'All listed sources match the original version. Choose Restore original sources to finish recovery.';
@@ -267,7 +273,8 @@ function renderRecovery(context) {
     item.append(link, ` — ${source.detail || labels[source.state]}`);
     return item;
   }));
-  status('Recovery required. Review the interrupted numbering change to resume or restore it.', true);
+  status(recovery.canReviewCurrent ? 'Source edits were preserved. Choose Review current sources.'
+    : 'Recovery required. Review the interrupted numbering change to resume or restore it.', true);
 }
 
 async function load() {
@@ -353,7 +360,7 @@ const reviewInputs = (review) => JSON.stringify([
     .sort(([left], [right]) => left.localeCompare(right)),
 ]);
 
-async function save(approvedReview) {
+async function save(approvedReview, replacesOperationId) {
   busy = true;
   updateControls();
   if (!approvedReview) invalidateReview();
@@ -384,6 +391,7 @@ async function save(approvedReview) {
     if (site !== contextKey() || revision !== pageRevision) {
       throw new Error('The page changed during review. Save your current edits and review again.');
     }
+    candidate.replacesOperationId = replacesOperationId;
     reviewed = candidate;
     byId('change-review').hidden = false;
     byId('review-summary').textContent = `${reviewed.scanned} sources checked · ${reviewed.affectedPages.length} affected page(s). ${reviewed.mapping.map(([before, after]) => `${before} → ${after}`).join(', ')}`;
@@ -422,7 +430,8 @@ async function finishOperation(result, selection = []) {
     const outcome = result.unresolved?.length
       ? `Recovery required. Review ${result.unresolved.join(', ')}.`
       : 'Original sources were restored.';
-    status([result.message, outcome].filter(Boolean).join(' '), true);
+    const nextStep = recovery?.canReviewCurrent ? 'Choose Review current sources.' : '';
+    status([result.message, outcome, nextStep].filter(Boolean).join(' '), true);
     return;
   }
   if (!model) {
@@ -506,11 +515,16 @@ byId('refresh').addEventListener('click', load);
 byId('save').addEventListener('click', () => save());
 byId('confirm-save').addEventListener('click', confirmSave);
 byId('cancel-review').addEventListener('click', () => {
-  invalidateReview(); updateControls(); byId('save').focus();
+  invalidateReview();
+  updateControls();
+  byId(recovery?.canReviewCurrent ? 'review-current' : 'save').focus();
 });
 byId('confirm-numeric').addEventListener('change', () => {
   const approved = byId('confirm-numeric').checked ? reviewed : undefined;
-  save(approved);
+  save(approved, reviewed?.replacesOperationId);
+});
+byId('review-current').addEventListener('click', () => {
+  if (recovery?.canReviewCurrent && !busy) save(undefined, pending.id);
 });
 byId('resume-operation').addEventListener('click', () => recover(false));
 byId('restore-operation').addEventListener('click', () => recover(true));
