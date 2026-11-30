@@ -6,6 +6,7 @@ import {
 import decorateDisclosureReferences, { clearDisclosureReferences } from '../../scripts/disclosure-references.js';
 import { registerDisclosureSet } from '../../scripts/disclosure-refresh.js';
 import openExternalLinks from '../../scripts/external-links.js';
+import enableDisclosureReturn from './disclosure-navigation.js';
 
 const setSignatures = new WeakMap();
 
@@ -14,7 +15,10 @@ function finishDisclosures(block) {
   block.querySelectorAll('a').forEach((link) => link.classList.remove('button', 'primary', 'secondary', 'accent'));
   openExternalLinks(block);
   block.hidden = !block.textContent.trim() && !block.querySelector('img, picture, .icon');
-  if (!block.hidden) decorateDisclosureReferences(document.querySelector('main'), block);
+  if (!block.hidden) {
+    decorateDisclosureReferences(document.querySelector('main'), block);
+    enableDisclosureReturn(block.ownerDocument);
+  }
 }
 
 /** Render both legacy table rows and resolved rich-text fragments consistently. */
@@ -40,7 +44,13 @@ function renderDisclosures(block, entries) {
     decorateIcons(content);
     if (/^\d+$/.test(label)) {
       const number = disclosureId ? list.children.length + 1 : Number(label);
-      content.id = `disclosure-${namespace ? `${namespace}-${disclosureId}` : disclosureId || number}`;
+      content.id = `disclosure-${namespace ? `${namespace}-` : ''}${number}`;
+      if (disclosureId && !namespace) {
+        const alias = document.createElement('span');
+        alias.className = 'disclosures-alias';
+        alias.id = `disclosure-${disclosureId}`;
+        content.prepend(alias);
+      }
       content.setAttribute('value', String(number));
       if (disclosureId) content.dataset.disclosureId = disclosureId;
       if (path) content.dataset.disclosureFragment = path;

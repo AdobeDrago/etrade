@@ -291,8 +291,9 @@ test('single-letter IDs use set order without legacy letter aliases', async () =
   assert.equal(app.document.querySelector('sup').textContent, '2,1');
   assert.deepEqual(
     [...app.document.querySelectorAll('sup a')].map((link) => link.getAttribute('href')),
-    ['#disclosure-a', '#disclosure-g', '#disclosure-g'],
+    ['#disclosure-2', '#disclosure-1', '#disclosure-1'],
   );
+  assert.equal(app.block.querySelector('#disclosure-a').closest('li').id, 'disclosure-2');
   assert.equal(app.document.querySelector('sup:nth-child(2)').textContent, 'b');
   assert.equal(app.document.querySelector('sup:last-child').textContent, '1');
 });
@@ -349,12 +350,12 @@ test('Metadata set renders rich text, media, accessible logos and authored footn
   assert.equal(app.block.hidden, false);
   assert.deepEqual(
     [...app.block.querySelectorAll('.disclosures-items > li')].map((li) => li.id),
-    ['disclosure-offer', 'disclosure-apy', 'disclosure-disc1'],
+    ['disclosure-1', 'disclosure-2', 'disclosure-3'],
   );
-  assert.equal(app.block.querySelector('#disclosure-offer').getAttribute('value'), '1');
-  assert.equal(app.block.querySelector('#disclosure-offer').dataset.disclosureId, 'offer');
-  assert.equal(app.block.querySelector('#disclosure-offer strong a').textContent, 'Bold linked terms');
-  assert.equal(app.block.querySelector('#disclosure-offer em').textContent, 'Emphasized');
+  assert.equal(app.block.querySelector('#disclosure-1').getAttribute('value'), '1');
+  assert.equal(app.block.querySelector('#disclosure-1').dataset.disclosureId, 'offer');
+  assert.equal(app.block.querySelector('#disclosure-1 strong a').textContent, 'Bold linked terms');
+  assert.equal(app.block.querySelector('#disclosure-1 em').textContent, 'Emphasized');
   assert.ok(app.block.querySelector('#conditions'));
   assert.equal(app.block.querySelector('a[href="#conditions"]').textContent, 'Conditions anchor');
   assert.equal(
@@ -362,14 +363,14 @@ test('Metadata set renders rich text, media, accessible logos and authored footn
     'https://et-dynamic--etrade--adobedrago.aem.page/disclosures/fragments/media_terms.png',
   );
   assert.equal(app.block.querySelector('picture img').getAttribute('alt'), 'Terms image');
-  assert.ok(app.block.querySelector('#disclosure-offer ul li'));
+  assert.ok(app.block.querySelector('#disclosure-1 ul li'));
   assert.equal(app.block.querySelector('.disclosures-notice strong').textContent, 'May lose value');
   assert.equal(app.block.querySelector('.disclosures-logo .icon').getAttribute('aria-label'), 'Member SIPC');
   assert.ok(app.block.querySelector('.disclosures-logo img[src="/icons/sipc-mark.svg"]'));
   assert.equal(app.block.querySelector('.disclosures-closing').textContent, 'Corporate closing');
   assert.deepEqual(
     [...app.document.querySelectorAll('main sup a')].map((a) => a.getAttribute('href')),
-    ['#disclosure-offer', '#disclosure-apy'],
+    ['#disclosure-1', '#disclosure-2'],
   );
   assert.equal(app.document.querySelector('main sup').textContent, '1,2');
   assert.equal(app.document.querySelector('main sup:last-child').textContent, 'missing');
@@ -385,7 +386,7 @@ test('an explicit site JSON file uses the same renderer for an unwrapped set', a
   ]));
   app.block.querySelector('a').href = url;
   await app.decorate(app.block);
-  assert.ok(app.block.querySelector('#disclosure-offer'));
+  assert.ok(app.block.querySelector('#disclosure-1'));
   assert.equal(app.requests[0], url);
 });
 
@@ -580,7 +581,7 @@ test('ordinary fragment loading still decorates the page by default', async () =
   assert.equal(app.state.decorated, 1);
 });
 
-test('reordering the set renumbers repeated references while retaining ID anchors', async () => {
+test('reordering the set updates the numbers and destinations of repeated legacy references', async () => {
   const disclosures = [
     { disclosureId: 'apy', fragment: `${fragments}/rate` },
     { disclosureId: 'offer', fragment: `${fragments}/offer` },
@@ -613,7 +614,7 @@ test('reordering the set renumbers repeated references while retaining ID anchor
     .map((item) => [item.dataset.disclosureId, item.getAttribute('value')]), [
     ['offer', '1'], ['disc1', '2'], ['apy', '3'],
   ]);
-  assert.equal(main.querySelector('sup a').getAttribute('href'), '#disclosure-offer');
+  assert.equal(main.querySelector('sup a').getAttribute('href'), '#disclosure-1');
   assert.equal(main.querySelector('sup a').getAttribute('aria-label'), 'Disclosure 1');
   // Content decorated after the footer has loaded is also linked by the auto-block helper.
   const late = app.document.createElement('div');
@@ -657,7 +658,7 @@ test('empty fragment bodies create neither numbered gaps nor reference targets',
   ]), '<p><sup>empty</sup> <sup>offer</sup></p>');
   await app.decorate(app.block);
   assert.equal(app.block.querySelectorAll('.disclosures-items > li').length, 1);
-  assert.equal(app.block.querySelector('#disclosure-offer').getAttribute('value'), '1');
+  assert.equal(app.block.querySelector('#disclosure-1').getAttribute('value'), '1');
   assert.equal(app.document.querySelector('sup').textContent, 'empty');
   assert.equal(app.document.querySelector('sup:last-child a').textContent, '1');
 });
@@ -679,7 +680,7 @@ test('editing an existing citation uses the new marker instead of its cached IDs
   sup.querySelector('a').textContent = 'apy';
   app.decorateReferences(main);
   assert.equal(sup.textContent, '2');
-  assert.equal(sup.querySelector('a').getAttribute('href'), '#disclosure-apy');
+  assert.equal(sup.querySelector('a').getAttribute('href'), '#disclosure-2');
   sup.innerHTML = 'apy,offer';
   app.decorateReferences(main);
   assert.equal(sup.textContent, '2,1');
@@ -704,7 +705,7 @@ test('a reference refresh leaves live mini-editor markup under DA control', asyn
   const before = editor.innerHTML;
   await app.decorate(app.block);
   assert.equal(editor.innerHTML, before);
-  assert.equal(app.document.querySelector('main > p sup a').getAttribute('href'), '#disclosure-offer');
+  assert.equal(app.document.querySelector('main > p sup a').getAttribute('href'), '#disclosure-1');
 });
 
 test('numeric superscripts select the sequence while legacy identifiers are phased out', async () => {
@@ -718,14 +719,14 @@ test('numeric superscripts select the sequence while legacy identifiers are phas
   const [heading, terms, ...markers] = app.document.querySelectorAll('main sup');
   [heading, terms].forEach((sup) => {
     const link = sup.querySelector('a[aria-label="Disclosure 1"]');
-    assert.equal(link?.getAttribute('href'), '#disclosure-offer');
+    assert.equal(link?.getAttribute('href'), '#disclosure-1');
     assert.equal(app.document.querySelector(link.getAttribute('href')).textContent, 'Offer terms');
   });
-  assert.equal(markers[0].querySelector('a')?.getAttribute('href'), '#disclosure-apy');
-  assert.equal(markers[1].querySelector('a')?.getAttribute('href'), '#disclosure-offer');
+  assert.equal(markers[0].querySelector('a')?.getAttribute('href'), '#disclosure-2');
+  assert.equal(markers[1].querySelector('a')?.getAttribute('href'), '#disclosure-1');
   markers[0].innerHTML = '1'; // DA replaces static markup after the superscript settles.
   app.decorateReferences(app.document.querySelector('main'));
-  assert.equal(markers[0].querySelector('a')?.getAttribute('href'), '#disclosure-offer');
+  assert.equal(markers[0].querySelector('a')?.getAttribute('href'), '#disclosure-1');
 });
 
 test('author refresh uses the verified saved set while preview delivery is still old', async () => {
@@ -796,4 +797,50 @@ test('reference decoration leaves code examples outside the source citation cont
   assert.equal(app.document.querySelector('code sup').textContent, 'offer');
   assert.equal(app.document.querySelector('code a'), null);
   assert.equal(app.document.querySelector('pre sup').textContent, 'offer');
+});
+
+test('Back to reference restores the particular citation, prior fragment and scroll position', async () => {
+  const app = await harness(new Map([[endpoint, { disclosures: [{ disclosureId: 'a', fragment: '/offer' }] }], ['/offer.plain.html', '<div><p>Terms</p></div>']]), '<h2>Offer<sup>1</sup></h2><p>More details<sup>1</sup></p>');
+  await app.decorate(app.block);
+  const { document: doc } = app;
+  const win = doc.defaultView;
+  const [first, second] = doc.querySelectorAll('main sup a');
+  const returnButton = () => app.block.querySelector('button.disclosures-return');
+  const hashchange = () => win.dispatchEvent(new win.Event('hashchange'));
+  const target = second.getAttribute('href');
+  win.location.hash = target;
+  hashchange();
+  assert.equal(returnButton(), null, 'a direct link has no return position');
+  const modified = new win.Event('click', { bubbles: true });
+  modified.ctrlKey = true;
+  first.dispatchEvent(modified);
+  assert.equal(returnButton(), null, 'opening a new tab leaves the current page alone');
+  win.location.hash = '#offers';
+  win.scrollX = 5;
+  win.scrollY = 420;
+  let focused;
+  let position;
+  win.scrollTo = ({ left, top }) => { position = [left, top]; };
+  second.focus = () => { focused = second; };
+  const original = win.location.href;
+  second.click();
+  assert.equal(returnButton().textContent, 'Back to reference');
+  win.location.hash = target; // Browsers perform this default action after the click.
+  hashchange();
+  win.history = { back() { win.location.href = original; hashchange(); } };
+  returnButton().click();
+  assert.equal(win.location.hash, '#offers');
+  assert.equal(focused, second);
+  assert.deepEqual(position, [5, 420]);
+  assert.equal(returnButton(), null);
+
+  win.location.hash = target;
+  win.scrollY = 900;
+  first.focus = () => { focused = first; };
+  win.history.back = () => assert.fail('same-fragment activation should stay on this page');
+  first.click();
+  returnButton().click();
+  assert.equal(focused, first);
+  assert.deepEqual(position, [5, 900]);
+  assert.equal(returnButton(), null);
 });

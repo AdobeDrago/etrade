@@ -1,3 +1,4 @@
+const renderedLinks = new WeakMap();
 const pausedDocuments = new WeakSet();
 export const EDITOR_INDICATORS = '.prosemirror-editor, .ProseMirror, [contenteditable="true"]';
 export const REFERENCE_EXCLUSIONS = [
@@ -20,8 +21,13 @@ function referenceText(sup, targets) {
   const stored = ids.split(',');
   return links.map((link, index) => {
     const href = link.getAttribute('href');
-    if (targets.get(stored[index])?.href === href) return stored[index];
-    return [...targets].find(([, target]) => target.href === href)?.[0] || '';
+    const previous = renderedLinks.get(link);
+    if (previous?.href === href) return previous.id;
+    const id = stored[index];
+    if (!previous && (targets.get(id)?.href === href || href === `#disclosure-${id}`
+      || href === `#disclosure-${numbers[index]}`)) return id;
+    const token = href.slice('#disclosure-'.length);
+    return targets.has(token) ? token : '';
   }).join(',');
 }
 
@@ -117,6 +123,7 @@ export default function decorateDisclosureReferences(main, disclosures = main?.q
       link.href = href;
       link.textContent = number;
       link.setAttribute('aria-label', `Disclosure ${number}`);
+      renderedLinks.set(link, { id, href });
       sup.append(link);
     });
   });

@@ -180,7 +180,7 @@ export function auditReferences(html, entries, namespace) {
   const numeric = namespace && entries.every((item) => /^[1-9]\d*$/.test(item.disclosureId));
   const targets = new Map(disclosureSetEntries({ id: namespace, disclosures: entries })
     .map(({ disclosureId, label }) => [disclosureId, {
-      id: disclosureId, label, anchor: numeric ? `${namespace}-${disclosureId}` : disclosureId,
+      id: disclosureId, label, anchor: numeric ? `${namespace}-${label}` : label,
     }]));
   // New citations always identify a position; old identifiers are read-only aliases.
   entries.forEach((item, index) => {

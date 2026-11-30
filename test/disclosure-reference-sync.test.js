@@ -75,11 +75,13 @@ test('unrelated links, active editors and unavailable or stale footer bindings s
 
 test('generated legacy links remap their authored ID while preserving the intended legal target', () => {
   const legacy = { ...change, mapping: [['a', '2'], ['b', '1']], before: { id: 'qa', disclosures: [{ disclosureId: 'a', fragment: '/one' }, { disclosureId: 'b', fragment: '/two' }] } };
-  const doc = page('<p><sup class="disclosures-reference" data-disclosure-ids="a"><a href="#disclosure-a" aria-label="Disclosure 1">1</a></sup></p>');
-  doc.querySelector('.disclosures-items').innerHTML = '<li id="disclosure-a" data-disclosure-id="a" data-disclosure-fragment="/one" value="1">One</li><li id="disclosure-b" data-disclosure-id="b" data-disclosure-fragment="/two" value="2">Two</li>';
-  applyDisclosureRenumbering(doc, captureDisclosureRenumbering(doc, legacy));
-  assert.equal(doc.querySelector('main sup').textContent, '2');
-  assert.equal(doc.querySelector('main sup').dataset.disclosureIds, undefined);
+  ['#disclosure-1', '#disclosure-a'].forEach((href) => {
+    const doc = page(`<p><sup class="disclosures-reference" data-disclosure-ids="a"><a href="${href}" aria-label="Disclosure 1">1</a></sup></p>`);
+    doc.querySelector('.disclosures-items').innerHTML = '<li id="disclosure-1" data-disclosure-id="a" data-disclosure-fragment="/one" value="1">One</li><li id="disclosure-2" data-disclosure-id="b" data-disclosure-fragment="/two" value="2">Two</li>';
+    applyDisclosureRenumbering(doc, captureDisclosureRenumbering(doc, legacy));
+    assert.equal(doc.querySelector('main sup').textContent, '2');
+    assert.equal(doc.querySelector('main sup').dataset.disclosureIds, undefined);
+  });
 });
 
 test('authored fragment .html suffixes bind to the same normalized rendered legal fragment', () => {

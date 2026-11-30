@@ -52,14 +52,19 @@ function anchorFor(id, namespace) {
   return `#disclosure-${/^\d+$/.test(id) ? `${namespace}-` : ''}${id}`;
 }
 
+function setAnchors({ disclosures }, namespace) {
+  return disclosures.flatMap(({ disclosureId }, index) => (/^\d+$/.test(disclosureId)
+    ? [anchorFor(disclosureId, namespace)]
+    : [anchorFor(disclosureId, namespace), `#disclosure-${index + 1}`]));
+}
+
 /** Compare authored reference tokens even when the site is displaying generated links. */
 export function disclosureReferenceSignature(doc, change) {
   const entries = [...change.before.disclosures, ...change.after.disclosures];
   const allowed = new Set([...entries.map((entry) => entry.disclosureId),
     ...change.before.disclosures.map((_, index) => String(index + 1))]);
-  const anchors = new Set(entries.map(({ disclosureId }) => (
-    `#disclosure-${/^\d+$/.test(disclosureId) ? `${change.namespace}-` : ''}${disclosureId}`
-  )));
+  const anchors = new Set([change.before, change.after]
+    .flatMap((set) => setAnchors(set, change.namespace)));
   const markers = [...doc.querySelectorAll('main sup')].flatMap((sup) => {
     if (excluded(sup)) return [];
     const outer = sup.closest('a[href]');
@@ -89,8 +94,8 @@ export function disclosureReferenceSignature(doc, change) {
 /** An ambiguous recovery must not leave clickable old numbers under a new footer. */
 export function unlinkDisclosureReferences(doc, change, { suspendStandalone = false } = {}) {
   const suspended = [];
-  const anchors = new Set([...change.before.disclosures, ...change.after.disclosures]
-    .map(({ disclosureId }) => `#disclosure-${/^\d+$/.test(disclosureId) ? `${change.namespace}-` : ''}${disclosureId}`));
+  const anchors = new Set([change.before, change.after]
+    .flatMap((set) => setAnchors(set, change.namespace)));
   doc.querySelectorAll('main sup').forEach((sup) => {
     if (excluded(sup)) return;
     const outer = sup.closest('a[href]');
@@ -115,8 +120,9 @@ export function unlinkDisclosureReferences(doc, change, { suspendStandalone = fa
 export function restoreDisclosureLinks(doc, suspended) {
   suspended.forEach(({ node, href, html }) => {
     const target = doc.getElementById(href.slice(1));
+    const item = target?.classList.contains('disclosures-alias') ? target.parentElement : target;
     if (!node.isConnected || node.ownerDocument !== doc || node.outerHTML !== html
-      || !target?.matches('.disclosures-items > li') || target.closest('.disclosures')?.hidden) return;
+      || !item?.matches('.disclosures-items > li') || item.closest('.disclosures')?.hidden) return;
     node.setAttribute('href', href);
     node.removeAttribute('data-disclosure-link-pending');
   });
@@ -194,9 +200,7 @@ export function captureDisclosureRenumbering(doc, change, { allowUnbound = false
   if ((!footer && !allowUnbound) || !Array.isArray(change.mapping)) return [];
   const mapping = new Map(change.mapping);
   const before = change.before.disclosures;
-  const anchors = new Set(before.map(({ disclosureId }) => (
-    `#disclosure-${/^\d+$/.test(disclosureId) ? `${change.namespace}-` : ''}${disclosureId}`
-  )));
+  const anchors = new Set(setAnchors(change.before, change.namespace));
   const resolve = (token) => {
     const key = token.startsWith(`${change.namespace}-`) ? token.slice(change.namespace.length + 1) : token;
     return mapping.get(key) || mapping.get(before[Number(key) - 1]?.disclosureId);

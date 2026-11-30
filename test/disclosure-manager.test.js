@@ -210,7 +210,7 @@ test('audit follows stable IDs across repeated, grouped, late, and reordered ref
   assert.equal(audit.issues.filter((issue) => issue.type === 'error').length, 3);
   assert.equal(audit.issues.filter((issue) => issue.type === 'warn').length, 0);
   const changed = auditReferences(html, [...entries].reverse());
-  assert.match(changed.issues[0].message, /2 \(#disclosure-offer\)/);
+  assert.match(changed.issues[0].message, /2 \(#disclosure-2\)/);
   const unknown = auditReferences('<body><main><sup>missing</sup></main></body>', entries);
   assert.equal(unknown.issues.filter((issue) => issue.type === 'warn').length, 2);
   assert.equal(referenceMarkup(['fees', 'offer', 'fees'], entries), '<sup>2,1</sup>');
