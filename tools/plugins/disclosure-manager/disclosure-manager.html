@@ -15,14 +15,13 @@
       <button id="refresh" type="button" disabled>Refresh</button>
     </header>
     <main>
-      <p id="status" class="status" role="status" aria-live="polite">Open this tool from the DA Library. <a href="?demo=1">Try the local demo</a>.</p>
       <p id="source" class="source"></p>
-      <section id="recovery" class="batch-review" aria-labelledby="recovery-heading" hidden>
-        <h2 id="recovery-heading">Finish an interrupted change</h2>
-        <p>These sources may be partly updated. Resume the reviewed change or restore its original sources. Conflicting edits are preserved for review.</p>
+      <details id="recovery" class="batch-review" hidden>
+        <summary id="recovery-heading">Review interrupted numbering change</summary>
+        <p id="recovery-summary"></p>
         <ul id="recovery-paths"></ul>
         <div class="actions"><button id="resume-operation" type="button">Resume change</button><button id="restore-operation" type="button">Restore original sources</button></div>
-      </section>
+      </details>
       <nav class="tabs" aria-label="Manager views">
         <button type="button" data-panel="manage" aria-pressed="true" aria-controls="manage">Manage</button>
         <button type="button" data-panel="audit" aria-pressed="false" aria-controls="audit">Audit</button>
@@ -89,16 +88,23 @@
       </section>
     </main>
     <footer id="save-bar" class="save-bar" aria-label="Disclosure changes">
-      <p id="order-state" class="hint" role="status"></p>
-      <div id="order-actions" class="actions">
-        <button id="copy-reference" type="button" disabled hidden>Copy inline reference</button>
-        <button id="insert" type="button" disabled hidden>Insert as paragraph</button>
-        <button id="save" class="primary" type="button" disabled>Save order</button>
-        <button id="reset" type="button" disabled>Discard changes</button>
+      <p id="status" class="status" role="status" aria-live="polite">Open this tool from the DA Library. <a href="?demo=1">Try the local demo</a>.</p>
+      <div id="activity" class="activity" hidden>
+        <progress id="activity-bar" aria-labelledby="status" aria-describedby="activity-detail"></progress>
+        <p id="activity-detail" class="hint"></p>
       </div>
-      <div id="review-actions" class="actions" hidden>
-        <button id="confirm-save" class="primary" type="button" disabled>Save changes</button>
-        <button id="cancel-review" type="button">Back</button>
+      <div id="save-controls">
+        <p id="order-state" class="hint" role="status"></p>
+        <div id="order-actions" class="actions">
+          <button id="copy-reference" type="button" disabled hidden>Copy inline reference</button>
+          <button id="insert" type="button" disabled hidden>Insert as paragraph</button>
+          <button id="save" class="primary" type="button" disabled>Save order</button>
+          <button id="reset" type="button" disabled>Discard changes</button>
+        </div>
+        <div id="review-actions" class="actions" hidden>
+          <button id="confirm-save" class="primary" type="button" disabled>Save changes</button>
+          <button id="cancel-review" type="button">Back</button>
+        </div>
       </div>
     </footer>
   </body>

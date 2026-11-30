@@ -6,7 +6,8 @@ import { footerEntries, footerPreview, previewContent } from './preview.js';
 import { disclosureFragmentPath, disclosureSetMode } from '../../../scripts/disclosure-sets.js';
 import { planAffectedSources } from './inventory.js';
 import {
-  applyOperation, readOperation, restoreOperation, resumeOperation,
+  applyOperation, inspectRecovery, readOperation, restoreOperation,
+  resumeOperation,
 } from './operations.js';
 import mountDisclosureAssistant, { copyAssistantContent } from './assistant.js';
 import { prepareAuthorSync, notifyAuthorSync } from './author-sync.js';
@@ -22,6 +23,7 @@ let dragIndex;
 let setIssues = [];
 let reviewed;
 let pending;
+let recovery;
 let liveHtml;
 let pageRevision = 0;
 let assistant;
@@ -30,8 +32,24 @@ const emptyFragments = new Set();
 const fragmentContents = new Map();
 
 function status(message, error = false) {
-  byId('status').textContent = message;
-  byId('status').classList.toggle('error', error);
+  const label = byId('status');
+  if (label.textContent !== message) label.textContent = message;
+  label.classList.toggle('error', error);
+  label.classList.remove('success');
+  byId('activity').hidden = true;
+}
+
+function showProgress(message, detail, completed, total) {
+  status(message);
+  const bar = byId('activity-bar');
+  if (total > 0) {
+    bar.setAttribute('max', total);
+    bar.setAttribute('value', completed);
+  } else {
+    bar.removeAttribute('value');
+  }
+  byId('activity-detail').textContent = detail || '';
+  byId('activity').hidden = false;
 }
 
 const dirty = () => order.some((index, position) => index !== position);
@@ -54,15 +72,16 @@ function updateControls() {
   byId('save').textContent = legacy ? 'Convert to numbered references' : 'Save order';
   byId('save').disabled = busy || !valid() || needsRecovery() || (!dirty() && !legacy);
   byId('reset').disabled = busy || !model || !dirty();
-  const unavailable = busy || !valid() || needsRecovery() || dirty() || !selected.size;
+  const unavailable = busy || !valid() || dirty() || !selected.size;
   byId('copy-reference').disabled = unavailable;
   byId('copy-reference').hidden = !selected.size;
-  byId('insert').disabled = unavailable || typeof sdk?.actions?.sendHTML !== 'function'
+  byId('insert').disabled = unavailable || needsRecovery() || typeof sdk?.actions?.sendHTML !== 'function'
     || (!demo && (sdk.context.view !== 'edit' || model.path === sdk.context.path.replace(/\.html$/, '')));
   byId('insert').hidden = !selected.size;
   byId('insert').title = 'Insert the selected numbers in a separate paragraph in DA.';
   document.querySelectorAll('.disclosure-item input, .move-actions button').forEach((control) => {
-    control.disabled = busy || needsRecovery() || control.dataset.unavailable === 'true';
+    control.disabled = busy || (needsRecovery() && control.matches('button'))
+      || control.dataset.unavailable === 'true';
   });
   document.querySelectorAll('.disclosure-item').forEach((item) => { item.draggable = !busy && valid() && !needsRecovery(); });
   byId('confirm-save').disabled = busy || !reviewed || reviewed.issues.length > 0;
@@ -72,7 +91,10 @@ function updateControls() {
   byId('disclosure-workspace').hidden = reviewing;
   let orderState = '';
   if (model) orderState = `${dirty() ? 'Unsaved order' : 'Saved order'} · ${entries().length} numbered disclosures`;
+  byId('order-state').hidden = busy;
   byId('order-state').textContent = reviewing ? 'Review changes before saving' : orderState;
+  byId('cancel-review').disabled = busy;
+  byId('confirm-numeric').disabled = busy;
   byId('resume-operation').disabled = busy || !needsRecovery();
   byId('restore-operation').disabled = busy || !needsRecovery();
   byId('assistant-demo').disabled = busy || !valid() || legacy || needsRecovery() || dirty();
@@ -215,11 +237,45 @@ function render() {
   updateControls();
 }
 
+function renderRecovery(context) {
+  const labels = {
+    original: 'original version',
+    target: 'reordered version',
+    changed: 'edited separately',
+    unchanged: 'unchanged',
+    unavailable: 'could not read',
+  };
+  byId('recovery').hidden = false;
+  const verified = Boolean(recovery.outcome);
+  if (verified) {
+    byId('recovery-summary').textContent = recovery.outcome === 'complete'
+      ? 'All listed sources match the reviewed version. Resume to verify and finish the change.'
+      : 'All listed sources match the original version. Choose Restore original sources to finish recovery.';
+  } else {
+    byId('recovery-summary').textContent = 'Resume to finish the reviewed order, or restore to return its changes to the original order. Open an edited source to inspect it.';
+  }
+  byId('recovery-paths').replaceChildren(...recovery.sources.map((source) => {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    let route = 'edit';
+    if (source.path.endsWith('.json')) route = 'sheet';
+    else if (source.path === pending.setPath) route = 'form';
+    link.href = `https://da.live/${route}#/${context.org}/${context.repo}${source.path}`;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = source.path;
+    item.append(link, ` — ${source.detail || labels[source.state]}`);
+    return item;
+  }));
+  status('Recovery required. Review the interrupted numbering change to resume or restore it.', true);
+}
+
 async function load() {
   busy = true;
   byId('saved-page').checked = false;
   model = undefined;
   pending = undefined;
+  recovery = undefined;
   invalidateReview();
   byId('recovery').hidden = true;
   selected.clear();
@@ -232,7 +288,7 @@ async function load() {
   byId('audit-summary').textContent = '';
   byId('source').textContent = '';
   updateControls();
-  status('Loading the saved page and disclosure set…');
+  showProgress('Loading the saved page and disclosure set…');
   try {
     const { context, actions } = sdk;
     pageHtml = await readSource(context, context.path, actions.daFetch);
@@ -273,13 +329,9 @@ async function load() {
     if (directSet) pageHtml = '';
     render();
     if (needsRecovery()) {
-      byId('recovery').hidden = false;
-      byId('recovery-paths').replaceChildren(...pending.writes.map((write) => {
-        const item = document.createElement('li');
-        item.textContent = `${write.path} — ${write.state}`;
-        return item;
-      }));
-      status('Recovery required. Finish or restore the interrupted change before reordering.', true);
+      showProgress('Checking the interrupted change…');
+      recovery = await inspectRecovery(context, pending, actions.daFetch);
+      renderRecovery(context);
       return;
     }
     status(valid() ? `Loaded ${model.data.disclosures.length} disclosure(s)${demo ? ' · Demo mode' : ''}.` : 'Fix the set or fragment errors shown in Audit, then refresh.', !valid());
@@ -304,8 +356,10 @@ const reviewInputs = (review) => JSON.stringify([
 async function save(approvedReview) {
   busy = true;
   updateControls();
-  invalidateReview();
-  status('Checking the site for affected pages and shared content…');
+  if (!approvedReview) invalidateReview();
+  const scanLabel = approvedReview ? 'Rechecking confirmed references…' : 'Checking affected sources…';
+  const onRead = (completed, total) => showProgress(scanLabel, `${completed} of ${total} sources checked`, completed, total);
+  showProgress(scanLabel, 'Finding pages and shared content…');
   try {
     const site = contextKey();
     const revision = pageRevision;
@@ -316,11 +370,15 @@ async function save(approvedReview) {
       if (!byId('saved-page').checked) throw new Error('Save this page in DA, confirm below, then review again.');
     }
     let candidate = await planAffectedSources(sdk.context, model, order, sdk.actions.daFetch, {
-      confirmNumeric: Boolean(approvedReview),
+      confirmNumeric: Boolean(approvedReview), onRead,
     });
     candidate.contextKey = site;
     if (approvedReview && reviewInputs(approvedReview) !== reviewInputs(candidate)) {
-      candidate = await planAffectedSources(sdk.context, model, order, sdk.actions.daFetch);
+      byId('confirm-numeric').checked = false;
+      showProgress('Sources changed. Rebuilding the review…');
+      candidate = await planAffectedSources(sdk.context, model, order, sdk.actions.daFetch, {
+        onRead,
+      });
       candidate.contextKey = site;
     } else if (approvedReview) byId('confirm-numeric').checked = true;
     if (site !== contextKey() || revision !== pageRevision) {
@@ -346,6 +404,7 @@ async function save(approvedReview) {
     status(reviewed.issues.length ? 'Resolve the listed issues before saving.' : 'Review the sources below, then choose Save changes.', reviewed.issues.length > 0);
     byId('review-heading').focus();
   } catch (error) {
+    invalidateReview();
     status(error.message, true);
   } finally {
     busy = false;
@@ -360,7 +419,14 @@ async function finishOperation(result, selection = []) {
   }
   await load();
   if (!result.ok) {
-    status(`${result.message || 'Recovery could not finish.'} ${result.unresolved?.length ? `Review: ${result.unresolved.join(', ')}.` : 'Original sources were restored.'}`, true);
+    const outcome = result.unresolved?.length
+      ? `Recovery required. Review ${result.unresolved.join(', ')}.`
+      : 'Original sources were restored.';
+    status([result.message, outcome].filter(Boolean).join(' '), true);
+    return;
+  }
+  if (!model) {
+    status(`Sources ${result.operation.status === 'restored' ? 'restored' : 'saved'}. The manager could not reload the set. ${byId('status').textContent}`, true);
     return;
   }
   selection.forEach((id) => selected.add(id));
@@ -378,10 +444,20 @@ async function finishOperation(result, selection = []) {
   output.replaceChildren(text, list);
   let message = demo ? 'Demo changes saved in memory' : 'Changes saved';
   if (result.operation.status === 'restored') message = 'Original sources restored';
-  status(`${message} · ${paths.length} source(s). Preview and publish separately.`);
+  status(`${message} · ${paths.length} source(s). Ready to preview.`);
+  byId('status').classList.add('success');
 }
 
-const progress = ({ path, index, total }) => status(`Updating ${index + 1} of ${total}: ${path}`);
+function progress({
+  phase, path, index, total,
+}) {
+  if (phase === 'verify') {
+    showProgress('Verifying saved changes…');
+    return;
+  }
+  const message = phase === 'restore' ? 'Restoring original sources…' : 'Saving changes…';
+  showProgress(message, `Source ${index + 1} of ${total} · ${path}`, index, total);
+}
 const operationOptions = {
   onProgress: progress,
   onPrepared: (operation) => (demo ? undefined : prepareAuthorSync(sdk.context, operation, window)),
@@ -395,6 +471,7 @@ async function confirmSave() {
   busy = true;
   updateControls();
   try {
+    showProgress('Checking for edits before saving…', 'Keep this panel open until the save finishes.');
     const result = await applyOperation(sdk.context, plan, sdk.actions.daFetch, operationOptions);
     await finishOperation(result, selection);
   } catch (error) {
@@ -411,6 +488,7 @@ async function recover(restore) {
   busy = true;
   updateControls();
   try {
+    showProgress(restore ? 'Preparing to restore original sources…' : 'Checking sources before resuming…');
     const action = restore ? restoreOperation : resumeOperation;
     const result = await action(sdk.context, pending, sdk.actions.daFetch, operationOptions);
     await finishOperation(result);
@@ -421,7 +499,7 @@ document.querySelectorAll('[data-panel]').forEach((button) => {
   button.addEventListener('click', () => {
     document.querySelectorAll('[data-panel]').forEach((tab) => tab.setAttribute('aria-pressed', String(tab === button)));
     ['manage', 'audit'].forEach((id) => { byId(id).hidden = id !== button.dataset.panel; });
-    byId('save-bar').hidden = button.dataset.panel !== 'manage';
+    byId('save-controls').hidden = button.dataset.panel !== 'manage';
   });
 });
 byId('refresh').addEventListener('click', load);
@@ -447,8 +525,9 @@ byId('copy-reference').addEventListener('click', async () => {
   const numbers = referenceNumbers([...selected], entries());
   try {
     const rich = await copyAssistantContent(numbers, `<sup>${numbers}</sup>`);
-    status(rich ? 'Copied. Paste the superscript directly after the claim in DA.'
-      : 'Copied the numbers. Paste after the claim in DA and apply Superscript.');
+    const message = rich ? 'Copied. Paste the superscript directly after the claim in DA.'
+      : 'Copied the numbers. Paste after the claim in DA and apply Superscript.';
+    status(needsRecovery() ? `${message} Recheck the number if you resume the reorder.` : message);
   } catch {
     status(`Clipboard unavailable. Type ${numbers} after the claim in DA and apply Superscript.`);
   }

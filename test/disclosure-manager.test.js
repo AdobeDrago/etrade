@@ -452,6 +452,53 @@ test('compact rows retain full disclosure text and discard never writes the prop
   assert.equal(await (await sdk.actions.daFetch(sourceUrl(context, '/disclosures/sets/homepage.json'))).text(), original);
 });
 
+test('the fixed footer reports review, save and verification progress through slow requests', async () => {
+  const { document, sdk } = await uiHarness('', () => {});
+  const byId = (id) => document.getElementById(id);
+  const originalRequest = sdk.actions.daFetch;
+  let hold = (url) => new URL(url).pathname.endsWith('/home.html');
+  let release;
+  sdk.actions.daFetch = async (url, opts) => {
+    if (hold?.(url, opts)) {
+      hold = undefined;
+      await new Promise((resolve) => { release = resolve; });
+    }
+    return originalRequest(url, opts);
+  };
+
+  byId('save').click();
+  await until(() => release && Number(byId('activity-bar').getAttribute('value')) > 0);
+  assert.match(byId('activity-detail').textContent, /of \d+ sources checked/);
+  release();
+  await until(() => !byId('confirm-save').disabled);
+  assert.equal(byId('activity').hidden, true);
+
+  release = undefined;
+  hold = (url, opts) => opts?.method === 'POST' && !url.includes('/.da/');
+  byId('confirm-save').click();
+  assert.match(byId('status').textContent, /Checking for edits before saving/);
+  assert.equal(byId('activity-bar').hasAttribute('value'), false);
+  assert.equal(byId('cancel-review').disabled, true);
+  await until(() => Boolean(release));
+  assert.match(byId('status').textContent, /Saving changes/);
+  assert.match(byId('activity-detail').textContent, /Source 1 of \d+ · \//);
+  assert.equal(byId('activity-bar').getAttribute('value'), '0');
+
+  document.querySelector('[data-panel="audit"]').click();
+  assert.equal(byId('save-controls').hidden, true);
+  assert.equal(byId('status').closest('footer').hidden, false);
+  hold = () => byId('status').textContent.includes('Verifying saved changes');
+  release();
+  release = undefined;
+  await until(() => Boolean(release));
+  assert.equal(byId('activity').hidden, false);
+  assert.equal(byId('activity-bar').hasAttribute('value'), false);
+  release();
+  await until(() => byId('status').classList.contains('success'));
+  assert.match(byId('status').textContent, /Changes saved/);
+  assert.equal(byId('activity').hidden, true);
+});
+
 test('save footer follows review and back without discarding the proposed order', async () => {
   const { document } = await uiHarness();
   const byId = (id) => document.getElementById(id);
@@ -547,6 +594,7 @@ test('reopening with an unfinished demo operation offers recovery and blocks a n
   const { document } = await uiHarness('&recovery=1');
   const byId = (id) => document.getElementById(id);
   assert.equal(byId('recovery').hidden, false);
+  assert.match(byId('recovery-paths').textContent, /edited separately/);
   assert.match(byId('recovery-paths').textContent, /\/home/);
   assert.equal(byId('save').disabled, true);
   assert.equal(byId('resume-operation').disabled, false);
@@ -583,6 +631,8 @@ test('save failures show an author-facing error and preserve the source', async 
     await until(() => byId('status').classList.contains('error') && !byId('refresh').disabled);
     assert.match(byId('status').textContent, /could not (?:save|verify)/i);
     assert.match(byId('status').textContent, failure.detail);
+    assert.equal(byId('activity').hidden, true);
+    assert.equal(byId('status').classList.contains('success'), false);
     assert.equal(byId('status').getAttribute('role'), 'status');
     assert.equal(byId('status').getAttribute('aria-live'), 'polite');
     assert.equal(byId('changed-sources').hidden, true);

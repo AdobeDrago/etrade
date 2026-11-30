@@ -361,6 +361,30 @@
   background: #fff;
 }
 
+.disclosure-manager .save-bar .status {
+  max-height: 20dvh;
+  overflow: auto;
+  margin: 0 0 0.375rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.disclosure-manager .save-bar .success {
+  color: #17603a;
+}
+
+.disclosure-manager .activity progress {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  margin: 0.375rem 0;
+  accent-color: #5627d8;
+}
+
+.disclosure-manager .activity .hint {
+  overflow-wrap: anywhere;
+}
+
 .disclosure-manager .save-bar .hint {
   margin: 0 0 0.5rem;
 }

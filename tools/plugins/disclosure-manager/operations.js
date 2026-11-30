@@ -70,7 +70,9 @@ async function persist(context, operation, request) {
 
 export async function readOperation(context, setPath, request) {
   const path = await recordPath(context, setPath);
-  const response = await request(sourceUrl(context, path), { cache: 'no-store' });
+  const url = new URL(sourceUrl(context, path));
+  url.searchParams.set('nocache', String(Date.now()));
+  const response = await request(url.href, { cache: 'no-store' });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Could not read the recovery manifest (${response.status}).`);
   const operation = await response.json();
@@ -79,8 +81,37 @@ export async function readOperation(context, setPath, request) {
   return operation;
 }
 
-function notify(options, path, index, total) {
-  try { options.onProgress?.({ path, index, total }); } catch {
+// Journal checkpoints may lag a source write or rollback. Opening the panel is read-only.
+export async function inspectRecovery(context, operation, request) {
+  const sources = [];
+  // Bound concurrent DA reads on large shared sets and preserve the reviewed source order.
+  for (let start = 0; start < operation.writes.length; start += 6) {
+    const batch = operation.writes.slice(start, start + 6);
+    // eslint-disable-next-line no-await-in-loop
+    const results = await Promise.all(batch.map(async ({ path, original, target }) => {
+      try {
+        const source = await readSource(context, path, request);
+        if (source === original && source === target) return { path, state: 'unchanged' };
+        if (source === original) return { path, state: 'original' };
+        if (source === target) return { path, state: 'target' };
+        return { path, state: 'changed' };
+      } catch (error) { return { path, state: 'unavailable', detail: error.message }; }
+    }));
+    sources.push(...results);
+  }
+  const changed = sources.filter(({ state }) => state !== 'unchanged');
+  let outcome;
+  if (changed.every(({ state }) => state === 'original')) outcome = 'restored';
+  else if (changed.every(({ state }) => state === 'target')) outcome = 'complete';
+  return { sources, outcome };
+}
+
+function notify(options, phase, path, index, total) {
+  try {
+    options.onProgress?.({
+      phase, path, index, total,
+    });
+  } catch {
     // A view failure must not interrupt a durable source operation.
   }
 }
@@ -106,7 +137,7 @@ async function restore(context, operation, request, options) {
   const next = async (index) => {
     if (index >= copy.writes.length) return;
     const write = copy.writes[index];
-    notify(options, write.path, index, copy.writes.length);
+    notify(options, 'restore', write.path, index, copy.writes.length);
     try {
       const current = await readSource(context, write.path, request);
       if (current === write.target && current !== write.original) {
@@ -136,7 +167,7 @@ async function execute(context, operation, request, options) {
     const next = async (index) => {
       if (index >= copy.writes.length) return;
       const write = copy.writes[index];
-      notify(options, write.path, index, copy.writes.length);
+      notify(options, 'save', write.path, index, copy.writes.length);
       const current = await readSource(context, write.path, request);
       if (current !== write.target) {
         if (current !== write.original) throw new Error(`Source changed before saving: ${write.path}.`);
@@ -147,6 +178,7 @@ async function execute(context, operation, request, options) {
       await next(index + 1);
     };
     await next(0);
+    notify(options, 'verify');
     await Promise.all(copy.writes.map(async (write) => {
       if (await readSource(context, write.path, request) !== write.target) {
         throw new Error(`Source changed during verification: ${write.path}.`);

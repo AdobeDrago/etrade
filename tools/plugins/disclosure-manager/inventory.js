@@ -153,17 +153,24 @@ function dependencies(source, context) {
   };
 }
 
-async function readDocuments(context, paths, request) {
+async function readDocuments(context, paths, request, onRead) {
   const sources = new Map();
+  let reading = true;
   let cursor = 0;
   const next = async () => {
-    if (cursor >= paths.length) return;
+    if (!reading || cursor >= paths.length) return;
     const path = paths[cursor];
     cursor += 1;
     sources.set(path, await readSource(context, path, request));
+    if (reading) onRead?.(sources.size, paths.length);
     await next();
   };
-  await Promise.all(Array.from({ length: Math.min(6, paths.length) }, next));
+  try {
+    onRead?.(0, paths.length);
+    await Promise.all(Array.from({ length: Math.min(6, paths.length) }, next));
+  } finally {
+    reading = false;
+  }
   return sources;
 }
 
@@ -200,7 +207,7 @@ export async function planAffectedSources(context, model, order, request, option
     const inventory = await readSiteInventory(context, request);
     result.inventory = inventory;
     if (!inventory.documents.includes(model.path)) throw new Error('The selected set is absent from the complete site inventory.');
-    const sources = await readDocuments(context, inventory.documents, request);
+    const sources = await readDocuments(context, inventory.documents, request, options.onRead);
     result.guards = [...sources].map(([path, original]) => ({ path, original }));
     if (schemaGuard) result.guards.push(schemaGuard);
     result.scanned = sources.size;

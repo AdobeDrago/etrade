@@ -4,7 +4,7 @@ import test from 'node:test';
 import { DOMParser } from 'linkedom';
 import { readSiteInventory } from '../tools/plugins/disclosure-manager/inventory.js';
 import {
-  applyOperation, readOperation, restoreOperation, resumeOperation,
+  applyOperation, inspectRecovery, readOperation, restoreOperation, resumeOperation,
 } from '../tools/plugins/disclosure-manager/operations.js';
 
 globalThis.DOMParser = class {
@@ -155,6 +155,21 @@ test('rollback preserves collaborator changes and leaves a recoverable conflict'
   assert.ok(result.unresolved.includes('/home'));
   const operation = await readOperation(context, setPath, api.request);
   assert.equal(operation.status, 'recovery-required');
+});
+
+test('recovery inspection shows saved versions and never writes a source', async () => {
+  const api = await server();
+  const { operation } = await applyOperation(context, api.plan, api.request);
+  api.writes.length = 0;
+  assert.equal((await inspectRecovery(context, operation, api.request)).outcome, 'complete');
+  operation.writes.forEach(({ path, original }) => api.sources.set(path, original));
+  assert.equal((await inspectRecovery(context, operation, api.request)).outcome, 'restored');
+  api.sources.set('/home', 'independent edit');
+  api.sources.delete('/copy/shared');
+  const { outcome, sources } = await inspectRecovery(context, operation, api.request);
+  assert.equal(outcome, undefined);
+  assert.deepEqual(sources.map(({ state }) => state), ['changed', 'unavailable', 'original']);
+  assert.deepEqual(api.writes, []);
 });
 
 test('listing order does not invalidate the same reviewed inventory', async () => {
