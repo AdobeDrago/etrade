@@ -3,6 +3,7 @@ import decorateSectionBoundaries from './section-layout.js';
 import decorateSectionAuthoring from './section-authoring.js';
 import decoratePageTheme from './page-theme.js';
 import decorateDisclosureReferences from './disclosure-references.js';
+import { refreshDisclosureSets } from './disclosure-refresh.js';
 import decoratePageLayout, {
   localizePageLinks, decoratePricingIntroductions, decoratePageActions,
 } from './page-layout.js';
@@ -195,7 +196,6 @@ function decorateButtons(main) {
  * Decorates the main element.
  * @param {Element} main The main element
  */
-// eslint-disable-next-line import/prefer-default-export
 export function decorateMain(main) {
   decorateTrackingLinks(main, window.location.href);
   decorateIcons(main);
@@ -205,6 +205,23 @@ export function decorateMain(main) {
   decorateSectionBoundaries(main);
   decorateBlocks(main);
   decorateButtons(main);
+}
+
+async function setupDisclosureHints(doc) {
+  if (!doc.body?.classList.contains('quick-edit')) return;
+  const { default: mountHints } = await import('./disclosure-hints.js');
+  await loadCSS(`${window.hlx.codeBasePath}/styles/disclosure-hints.css`);
+  mountHints(doc, window);
+}
+
+/** DA calls this for settled inline edits and scoped view updates, including detached DOM. */
+export async function reloadEditable(main) {
+  decorateMain(main);
+  await loadSections(main);
+  await refreshDisclosureSets(main.ownerDocument);
+  // Newly loaded disclosure blocks must exist before table and section citations resolve.
+  decorateDisclosureReferences(main);
+  await setupDisclosureHints(main.ownerDocument);
 }
 
 /**
@@ -278,6 +295,8 @@ async function loadLazy(doc) {
     await loadBlock(disclosures);
   }
   if (hash) doc.getElementById(hash.substring(1))?.scrollIntoView();
+
+  await setupDisclosureHints(doc);
 
   loadCSS(`${window.hlx.codeBasePath}/styles/lazy-styles.css`);
   loadFonts();

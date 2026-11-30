@@ -1,14 +1,20 @@
 /* eslint-env node, es2022 */
 import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { DOMParser, parseHTML } from 'linkedom';
+import { DOMParser as ProseParser, Schema } from 'prosemirror-model';
+import { EditorState } from 'prosemirror-state';
 import {
   auditReferences, orderedEntries, pageDisclosurePath, parseSetSource,
-  referenceMarkup, reorderedSource, resolveSetPath, saveOrder, sourceUrl, validateSet,
+  readSource, referenceMarkup, reorderedSource, resolveSetPath, saveOrder, sourceUrl, validateSet,
 } from '../tools/plugins/disclosure-manager/model.js';
 import { footerEntries, footerPreview, previewContent } from '../tools/plugins/disclosure-manager/preview.js';
+import demoSdk from '../tools/plugins/disclosure-manager/demo.js';
+import { planAffectedSources } from '../tools/plugins/disclosure-manager/inventory.js';
+import { applyOperation, inspectRecovery, readOperation } from '../tools/plugins/disclosure-manager/operations.js';
 
 // linkedom needs an explicit html wrapper; browser DOMParser adds one automatically.
 class BrowserParser {
@@ -185,6 +191,16 @@ test('invalid IDs, duplicates, legacy numbers and incomplete orders cannot be sa
   assert.throws(() => parseSetSource(source.replace('<p>disclosure-set</p>', '<p>other-schema</p>'), path), /schema/);
 });
 
+test('numbered audit resolves namespaced markers to canonical IDs and targets', () => {
+  const numbered = ['1', '2'].map((disclosureId) => ({ disclosureId, fragment: '/terms' }));
+  const audit = auditReferences('<body><main><sup>homepage-1</sup><sup>2</sup>'
+    + '<sup><a href="#disclosure-other-1">1</a></sup></main></body>', numbered, 'homepage');
+  assert.equal(audit.references, 2);
+  assert.equal(audit.issues.filter((issue) => issue.type !== 'ok').length, 0);
+  assert.match(audit.issues[0].message, /#disclosure-homepage-1/);
+  assert.match(audit.issues[1].message, /#disclosure-homepage-2/);
+});
+
 test('audit follows stable IDs across repeated, grouped, late, and reordered references', () => {
   const html = `<body><main><p><sup>offer</sup><sup>fees,offer</sup>
     <a href="#disclosure-offer"><sup>offer</sup></a>
@@ -194,14 +210,14 @@ test('audit follows stable IDs across repeated, grouped, late, and reordered ref
     <a href="#disclosure-offer">Claim <sup>offer</sup></a></p>
     <div class="disclosures"><sup>legal</sup></div></main></body>`;
   const audit = auditReferences(html, entries);
-  assert.equal(audit.references, 5);
-  assert.equal(audit.issues.filter((issue) => issue.type === 'error').length, 4);
+  assert.equal(audit.references, 6);
+  assert.equal(audit.issues.filter((issue) => issue.type === 'error').length, 3);
   assert.equal(audit.issues.filter((issue) => issue.type === 'warn').length, 0);
   const changed = auditReferences(html, [...entries].reverse());
-  assert.match(changed.issues[0].message, /2 \(#disclosure-offer\)/);
+  assert.match(changed.issues[0].message, /2 \(#disclosure-2\)/);
   const unknown = auditReferences('<body><main><sup>missing</sup></main></body>', entries);
   assert.equal(unknown.issues.filter((issue) => issue.type === 'warn').length, 2);
-  assert.equal(referenceMarkup(['fees', 'offer', 'fees'], entries), '<sup>fees,offer</sup>');
+  assert.equal(referenceMarkup(['fees', 'offer', 'fees'], entries), '<sup>2,1</sup>');
   assert.throws(() => referenceMarkup(['missing'], entries));
   assert.throws(() => referenceMarkup(['offer<script>'], entries));
 });
@@ -240,13 +256,19 @@ test('changed sources and failed saves keep the original snapshot and never repo
   assert.deepEqual(model.data.disclosures, entries);
 });
 
-async function uiHarness() {
+async function uiHarness(query = '', configureSdk = null, clipboard = null) {
   const base = new URL('../', import.meta.url);
   const entry = '/tools/plugins/disclosure-manager/disclosure-manager.js';
   const html = await readFile(new URL(`.${entry.replace(/\.js$/, '.html')}`, base), 'utf8');
   const { document, window } = parseHTML(html);
-  window.location = new URL('http://localhost:3000/tools/plugins/disclosure-manager/disclosure-manager.html?demo=1');
+  window.location = new URL(`http://localhost:3000/tools/plugins/disclosure-manager/disclosure-manager.html?${configureSdk ? 'host=1' : 'demo=1'}${query}`);
+  const hostSdk = configureSdk ? await demoSdk(() => {}) : undefined;
+  if (hostSdk) { await configureSdk(hostSdk); window.parent = {}; }
+  if (clipboard) {
+    window.ClipboardItem = function ClipboardItem(types) { return { types }; };
+  }
   const contextVm = vm.createContext({
+    navigator: { clipboard },
     document,
     window,
     DOMParser: BrowserParser,
@@ -257,8 +279,15 @@ async function uiHarness() {
     Blob,
     structuredClone,
     console,
+    crypto: webcrypto,
+    TextEncoder,
+    setTimeout,
+    clearTimeout,
   });
   const modules = new Map();
+  const hostModule = new vm.SyntheticModule(['default'], function initialize() {
+    this.setExport('default', Promise.resolve(hostSdk));
+  }, { context: contextVm });
   const moduleFor = (pathname) => {
     if (!modules.has(pathname)) {
       // Cache creation before reading so parallel imports share one module instance.
@@ -267,6 +296,11 @@ async function uiHarness() {
           context: contextVm,
           identifier: `http://localhost:3000${pathname}`,
           importModuleDynamically: async (specifier, parent) => {
+            if (specifier === 'https://da.live/nx/utils/sdk.js') {
+              await hostModule.link(() => {});
+              await hostModule.evaluate();
+              return hostModule;
+            }
             const child = await moduleFor(new URL(specifier, parent.identifier).pathname);
             if (child.status === 'unlinked') {
               await child.link((name, ref) => moduleFor(new URL(name, ref.identifier).pathname));
@@ -286,11 +320,17 @@ async function uiHarness() {
   ));
   await controller.evaluate();
   await controller.namespace.default;
-  return { document, window };
+  return { document, window, sdk: hostSdk };
+}
+
+async function putSource(sdk, sourcePath, html) {
+  const body = new FormData();
+  body.append('data', new Blob([html], { type: 'text/html' }), 'source.html');
+  await sdk.actions.daFetch(sourceUrl(sdk.context, sourcePath), { method: 'POST', body });
 }
 
 async function until(check) {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+  for (let attempt = 0; attempt < 150; attempt += 1) {
     if (check()) return;
     // Each poll depends on the asynchronous UI operation completing.
     // eslint-disable-next-line no-await-in-loop
@@ -299,7 +339,7 @@ async function until(check) {
   assert.fail('The UI did not finish its operation.');
 }
 
-test('demo UI loads, audits, reorders, saves, inserts grouped IDs, and refreshes without DA', async () => {
+test('demo UI reviews all affected sources before migrating and inserting grouped numbers', async () => {
   const { document, window } = await uiHarness();
   const byId = (id) => document.getElementById(id);
   const list = byId('disclosure-list');
@@ -321,16 +361,400 @@ test('demo UI loads, audits, reorders, saves, inserts grouped IDs, and refreshes
   assert.equal(byId('insert').disabled, true);
   assert.match(byId('audit-summary').textContent, /Proposed order/);
   byId('save').click();
-  await until(() => /Demo order saved/.test(byId('status').textContent));
+  await until(() => byId('change-review')?.hidden === false && !byId('confirm-save').disabled);
+  assert.match(byId('review-paths').textContent, /\/home/);
+  assert.match(byId('review-paths').textContent, /\/drafts\/offer/);
+  assert.equal(list.children[0].querySelector('.entry-id').textContent, 'fees');
+  byId('confirm-save').click();
+  await until(() => /Demo changes saved/.test(byId('status').textContent));
   assert.equal(byId('save').disabled, true);
   assert.equal(byId('insert').disabled, false);
   byId('insert').click();
-  assert.match(byId('demo-reference').textContent, /<sup>fees,offer<\/sup>/);
+  assert.match(byId('demo-reference').textContent, /<sup>1,2<\/sup>/);
+  assert.match(byId('changed-sources').textContent, /Preview/);
   byId('refresh').click();
   await until(() => /Loaded 4/.test(byId('status').textContent));
-  assert.equal(list.children[0].querySelector('.entry-id').textContent, 'fees');
+  assert.equal(list.children[0].querySelector('.entry-id').textContent, '1');
+  assert.match(list.children[0].querySelector('.entry-path').textContent, /trading-fees/);
   document.querySelector('[data-panel="audit"]').click();
   assert.equal(byId('audit').hidden, false);
   assert.equal(byId('manage').hidden, true);
   assert.ok(byId('audit-output').querySelector('.error'));
+});
+
+test('copying a reference pastes grouped superscripts inline in a heading or paragraph', async () => {
+  let copied;
+  const clipboard = { write: async ([item]) => { copied = item.types; } };
+  const { document, window } = await uiHarness('', (sdk) => {
+    sdk.actions.sendHTML = () => assert.fail('Copy must leave the editor selection alone');
+  }, clipboard);
+  const byId = (id) => document.getElementById(id);
+  const boxes = byId('disclosure-list').querySelectorAll('input');
+  [1, 0].forEach((index) => {
+    boxes[index].checked = true;
+    boxes[index].dispatchEvent(new window.Event('change'));
+  });
+  byId('copy-reference').click();
+  await until(() => /Copied/.test(byId('status').textContent));
+  assert.equal(await copied['text/plain'].text(), '2,1');
+  const markup = await copied['text/html'].text();
+  assert.equal(markup, '<sup>2,1</sup>');
+  const schema = new Schema({
+    nodes: {
+      doc: { content: 'block+' }, text: {}, paragraph: { group: 'block', content: 'text*' }, heading: { group: 'block', content: 'text*' },
+    },
+    marks: { sup: { parseDOM: [{ tag: 'sup' }] } },
+  });
+  const parser = ProseParser.fromSchema(schema);
+  const slice = parser.parseSlice(new BrowserParser().parseFromString(`<body>${markup}</body>`, 'text/html').body);
+  ['heading', 'paragraph'].forEach((tag) => {
+    const doc = schema.node('doc', null, schema.node(tag, null, schema.text('Claim here')));
+    const { tr } = EditorState.create({ doc });
+    tr.replaceRange(6, 6, slice);
+    assert.equal(tr.doc.childCount, 1);
+    assert.equal(tr.doc.firstChild.type.name, tag);
+    assert.equal(tr.doc.firstChild.textContent, 'Claim2,1 here');
+    assert.equal(tr.doc.firstChild.child(1).marks[0].type.name, 'sup');
+  });
+  byId('disclosure-list').querySelector('button[aria-label="Move offer down"]').click();
+  assert.equal(byId('copy-reference').disabled, true);
+});
+
+test('changing a proposed order invalidates its old change review', async () => {
+  const { document } = await uiHarness();
+  const byId = (id) => document.getElementById(id);
+  byId('save').click();
+  await until(() => byId('change-review')?.hidden === false && !byId('confirm-save').disabled);
+  byId('disclosure-list').children[0].querySelector('button[aria-label="Move offer down"]').click();
+  assert.equal(byId('change-review').hidden, true);
+  assert.equal(byId('confirm-save').disabled, true);
+});
+
+test('compact rows retain full disclosure text and discard never writes the proposed order', async () => {
+  let writes = 0;
+  const { document, sdk } = await uiHarness('', (host) => {
+    const request = host.actions.daFetch;
+    host.actions.daFetch = (url, options) => {
+      if (options?.method === 'POST') writes += 1;
+      return request(url, options);
+    };
+  });
+  const list = document.getElementById('disclosure-list');
+  assert.equal(list.children[0].querySelector('.entry-title').textContent, 'Brokerage offer');
+  assert.match(list.children[0].querySelector('details .entry-preview').textContent, /Account offer/);
+  const preview = document.getElementById('footer-preview').closest('details');
+  assert.ok(preview);
+  assert.equal(preview.hasAttribute('open'), false);
+  const original = await (await sdk.actions.daFetch(sourceUrl(context, '/disclosures/sets/homepage.json'))).text();
+  list.children[0].querySelector('button[aria-label="Move offer down"]').click();
+  document.getElementById('reset').click();
+  assert.equal(list.children[0].querySelector('.entry-title').textContent, 'Brokerage offer');
+  assert.equal(document.getElementById('reset').disabled, true);
+  assert.equal(writes, 0);
+  assert.equal(await (await sdk.actions.daFetch(sourceUrl(context, '/disclosures/sets/homepage.json'))).text(), original);
+});
+
+test('the fixed footer reports review, save and verification progress through slow requests', async () => {
+  const { document, sdk } = await uiHarness('', () => {});
+  const byId = (id) => document.getElementById(id);
+  const originalRequest = sdk.actions.daFetch;
+  let hold = (url) => new URL(url).pathname.endsWith('/home.html');
+  let release;
+  sdk.actions.daFetch = async (url, opts) => {
+    if (hold?.(url, opts)) {
+      hold = undefined;
+      await new Promise((resolve) => { release = resolve; });
+    }
+    return originalRequest(url, opts);
+  };
+
+  byId('save').click();
+  await until(() => release && Number(byId('activity-bar').getAttribute('value')) > 0);
+  assert.match(byId('activity-detail').textContent, /of \d+ sources checked/);
+  release();
+  await until(() => !byId('confirm-save').disabled);
+  assert.equal(byId('activity').hidden, true);
+
+  release = undefined;
+  hold = (url, opts) => opts?.method === 'POST' && !url.includes('/.da/');
+  byId('confirm-save').click();
+  assert.match(byId('status').textContent, /Checking for edits before saving/);
+  assert.equal(byId('activity-bar').hasAttribute('value'), false);
+  assert.equal(byId('cancel-review').disabled, true);
+  await until(() => Boolean(release));
+  assert.match(byId('status').textContent, /Saving changes/);
+  assert.match(byId('activity-detail').textContent, /Source 1 of \d+ · \//);
+  assert.equal(byId('activity-bar').getAttribute('value'), '0');
+
+  document.querySelector('[data-panel="audit"]').click();
+  assert.equal(byId('save-controls').hidden, true);
+  assert.equal(byId('status').closest('footer').hidden, false);
+  hold = () => byId('status').textContent.includes('Verifying saved changes');
+  release();
+  release = undefined;
+  await until(() => Boolean(release));
+  assert.equal(byId('activity').hidden, false);
+  assert.equal(byId('activity-bar').hasAttribute('value'), false);
+  release();
+  await until(() => byId('status').classList.contains('success'));
+  assert.match(byId('status').textContent, /Changes saved/);
+  assert.equal(byId('activity').hidden, true);
+});
+
+test('save footer follows review and back without discarding the proposed order', async () => {
+  const { document } = await uiHarness();
+  const byId = (id) => document.getElementById(id);
+  byId('disclosure-list').children[0].querySelector('button[aria-label="Move offer down"]').click();
+  byId('save').click();
+  await until(() => !byId('change-review').hidden && !byId('confirm-save').disabled);
+  assert.equal(byId('order-actions').hidden, true);
+  assert.equal(byId('review-actions').hidden, false);
+  assert.equal(byId('disclosure-workspace').hidden, true);
+  assert.match(byId('order-state').textContent, /Review/);
+  byId('cancel-review').click();
+  assert.equal(byId('order-actions').hidden, false);
+  assert.equal(byId('review-actions').hidden, true);
+  assert.equal(byId('disclosure-workspace').hidden, false);
+  assert.match(byId('order-state').textContent, /Unsaved/);
+  assert.equal(byId('disclosure-list').children[0].querySelector('.entry-id').textContent, 'fees');
+});
+
+test('helper selection feedback does not overwrite the manager save status', async () => {
+  const { document } = await uiHarness('', (host) => { host.actions.getSelection = async () => ''; });
+  const savedStatus = document.getElementById('status').textContent;
+  document.getElementById('assistant-check').click();
+  await until(() => /Select one superscript/.test(document.getElementById('assistant-status').textContent));
+  assert.equal(document.getElementById('status').textContent, savedStatus);
+  assert.equal(document.getElementById('disclosure-assistant').hidden, false);
+});
+
+test('a host without saveDocument requires acknowledgment before source review', async () => {
+  const { document, sdk } = await uiHarness('', (host) => { delete host.actions.saveDocument; });
+  const byId = (id) => document.getElementById(id);
+  byId('save').click();
+  await until(() => !byId('save').disabled);
+  assert.equal(byId('saved-page-notice').hidden, false);
+  assert.equal(byId('change-review').hidden, true);
+  byId('saved-page').checked = true;
+  byId('save').click();
+  await until(() => byId('change-review').hidden === false);
+  assert.equal(byId('confirm-save').disabled, false);
+  sdk.demo.addSuperscript();
+  assert.equal(byId('saved-page').checked, false);
+  assert.equal(byId('change-review').hidden, true);
+});
+
+test('editing the page while the site scan runs requires a fresh review', async () => {
+  const { document, sdk } = await uiHarness('', () => {});
+  const byId = (id) => document.getElementById(id);
+  const request = sdk.actions.daFetch;
+  let resume;
+  sdk.actions.daFetch = async (url, options) => {
+    if (!resume && new URL(url).pathname.startsWith('/list/')) {
+      await new Promise((resolve) => { resume = resolve; });
+    }
+    return request(url, options);
+  };
+  byId('save').click();
+  await until(() => Boolean(resume));
+  sdk.demo.addSuperscript();
+  resume();
+  await until(() => !byId('save').disabled);
+  assert.equal(byId('change-review').hidden, true);
+  assert.equal(byId('confirm-save').disabled, true);
+  assert.match(byId('status').textContent, /changed/i);
+  byId('save').click();
+  await until(() => !byId('change-review').hidden);
+});
+
+test('numeric-collision consent approves only the exact reviewed sources and resets on cancel', async () => {
+  const { document, window, sdk } = await uiHarness('', async (host) => {
+    const current = await (await host.actions.daFetch(sourceUrl(host.context, '/home'))).text();
+    await putSource(host, '/home', current.replace('</main>', '<p>Check<sup>1</sup></p></main>'));
+  });
+  const byId = (id) => document.getElementById(id);
+  byId('save').click();
+  await until(() => !byId('numeric-confirmation').hidden);
+  await putSource(sdk, '/drafts/unseen', '<body><main><p>New<sup>2</sup></p>'
+    + '<div class="metadata"><div><div>Disclosures</div><div>/disclosures/sets/homepage.json</div>'
+    + '</div></div></main></body>');
+  byId('confirm-numeric').checked = true;
+  byId('confirm-numeric').dispatchEvent(new window.Event('change'));
+  await until(() => !byId('save').disabled);
+  assert.equal(byId('confirm-save').disabled, true);
+  assert.equal(byId('confirm-numeric').checked, false);
+  assert.match(byId('review-issues').textContent, /\/drafts\/unseen.*positional intent/);
+  byId('confirm-numeric').checked = true;
+  byId('confirm-numeric').dispatchEvent(new window.Event('change'));
+  await until(() => !byId('confirm-save').disabled);
+  assert.equal(byId('confirm-numeric').checked, true);
+  byId('cancel-review').click();
+  assert.equal(byId('confirm-numeric').checked, false);
+});
+
+test('reopening with an unfinished demo operation offers recovery and blocks a new reorder', async () => {
+  const { document } = await uiHarness('&recovery=1');
+  const byId = (id) => document.getElementById(id);
+  assert.equal(byId('recovery').hidden, false);
+  assert.equal(byId('review-current').hidden, true);
+  assert.match(byId('recovery-paths').textContent, /edited separately/);
+  assert.match(byId('recovery-paths').textContent, /\/home/);
+  assert.equal(byId('save').disabled, true);
+  assert.equal(byId('resume-operation').disabled, false);
+  assert.equal(byId('restore-operation').disabled, false);
+});
+
+test('a rolled-back in-order conversion can review the edited homepage and keep its newest text', async () => {
+  const set = '/disclosures/sets/homepage.json';
+  let interrupted;
+  const { document, sdk, window } = await uiHarness('', async ({ actions, context: site }) => {
+    const original = await readSource(site, set, actions.daFetch);
+    const model = parseSetSource(original, set);
+    const plan = await planAffectedSources(site, model, [0, 1, 2, 3], actions.daFetch);
+    const result = await applyOperation(site, plan, actions.daFetch, {
+      onPrepared: async () => {
+        const home = await readSource(site, '/home', actions.daFetch);
+        const edited = home.replace('</main>', '<p>Latest edit<sup>1</sup></p></main>');
+        await putSource({ context: site, actions }, '/home', edited);
+      },
+    });
+    assert.deepEqual(result.unresolved, ['/home']);
+    interrupted = result.operation;
+    const fresh = await planAffectedSources(site, model, [0, 1, 2, 3], actions.daFetch, {
+      confirmNumeric: true,
+    });
+    fresh.replacesOperationId = 'previous-job';
+    await assert.rejects(applyOperation(site, fresh, actions.daFetch), /interrupted conversion changed/);
+    fresh.replacesOperationId = interrupted.id;
+    const draft = interrupted.writes.find((write) => write.path === '/drafts/offer');
+    await putSource({ context: site, actions }, draft.path, draft.target);
+    const partial = await inspectRecovery(site, interrupted, actions.daFetch);
+    assert.equal(partial.canReviewCurrent, false);
+    await assert.rejects(applyOperation(site, fresh, actions.daFetch), /interrupted conversion changed/);
+    await putSource({ context: site, actions }, draft.path, draft.original);
+  });
+  const byId = (id) => document.getElementById(id);
+  assert.equal(byId('review-current').hidden, false);
+  byId('review-current').click();
+  await until(() => !byId('numeric-confirmation').hidden);
+  assert.match(byId('review-issues').textContent, /positional intent/);
+  byId('cancel-review').click();
+  assert.equal(byId('recovery').hidden, false);
+  assert.equal((await readOperation(sdk.context, set, sdk.actions.daFetch)).id, interrupted.id);
+
+  byId('review-current').click();
+  await until(() => !byId('numeric-confirmation').hidden);
+  byId('confirm-numeric').checked = true;
+  byId('confirm-numeric').dispatchEvent(new window.Event('change'));
+  await until(() => !byId('confirm-save').disabled);
+  byId('confirm-save').click();
+  await until(() => byId('status').classList.contains('success'));
+  const completed = await readOperation(sdk.context, set, sdk.actions.daFetch);
+  assert.equal(completed.status, 'complete');
+  assert.notEqual(completed.id, interrupted.id);
+  assert.deepEqual(completed.mapping, interrupted.mapping);
+  const homepage = await readSource(sdk.context, '/home', sdk.actions.daFetch);
+  assert.match(homepage, /Latest edit<sup>1<\/sup>/);
+  assert.doesNotMatch(homepage, /<sup>offer<\/sup>/);
+});
+
+test('save failures show an author-facing error and preserve the source', async (t) => {
+  const cases = [
+    {
+      name: 'permission denied', response: 403, manifest: false, detail: /403/,
+    },
+    {
+      name: 'successful POST not retained', response: 200, manifest: false, detail: /verify/i,
+    },
+    {
+      name: 'recovery manifest denied', response: 403, manifest: true, detail: /403/,
+    },
+  ];
+  await Promise.all(cases.map((failure) => t.test(failure.name, async () => {
+    const { document, sdk } = await uiHarness('', (host) => {
+      const request = host.actions.daFetch;
+      host.actions.daFetch = (url, options) => {
+        const { pathname } = new URL(url);
+        const blocked = failure.manifest ? pathname.includes('/.da/') : pathname.endsWith('/home.html');
+        if (options?.method === 'POST' && blocked) return Promise.resolve(new Response('', { status: failure.response }));
+        return request(url, options);
+      };
+    });
+    const byId = (id) => document.getElementById(id);
+    const original = await (await sdk.actions.daFetch(sourceUrl(sdk.context, '/home'))).text();
+    byId('save').click();
+    await until(() => !byId('change-review').hidden && !byId('confirm-save').disabled);
+    byId('confirm-save').click();
+    await until(() => byId('status').classList.contains('error') && !byId('refresh').disabled);
+    assert.match(byId('status').textContent, /could not (?:save|verify)/i);
+    assert.match(byId('status').textContent, failure.detail);
+    assert.equal(byId('activity').hidden, true);
+    assert.equal(byId('status').classList.contains('success'), false);
+    assert.equal(byId('status').getAttribute('role'), 'status');
+    assert.equal(byId('status').getAttribute('aria-live'), 'polite');
+    assert.equal(byId('changed-sources').hidden, true);
+    assert.equal(await (await sdk.actions.daFetch(sourceUrl(sdk.context, '/home'))).text(), original);
+  })));
+});
+
+test('numeric reorder previews and saves keep selection attached to its original legal text', async () => {
+  const { document, window } = await uiHarness();
+  const byId = (id) => document.getElementById(id);
+  const saveReviewed = async () => {
+    byId('save').click();
+    await until(() => byId('change-review').hidden === false && !byId('confirm-save').disabled);
+    byId('confirm-save').click();
+    await until(() => /Demo changes saved/.test(byId('status').textContent));
+  };
+  await saveReviewed();
+  const checkbox = byId('disclosure-list').children[0].querySelector('input');
+  checkbox.checked = true;
+  checkbox.dispatchEvent(new window.Event('change'));
+  byId('disclosure-list').children[0].querySelector('button[aria-label="Move 1 down"]').click();
+  const previewDoc = new BrowserParser().parseFromString(byId('footer-preview').srcdoc, 'text/html');
+  assert.equal(previewDoc.querySelector('.preview-selected').dataset.disclosureId, '2');
+  assert.match(previewDoc.querySelector('.preview-selected').textContent, /Account offer/);
+  assert.equal(byId('insert').disabled, true);
+  await saveReviewed();
+  byId('insert').click();
+  assert.match(byId('demo-reference').textContent, /<sup>2<\/sup>/);
+  assert.match(byId('disclosure-list').children[1].textContent, /Account offer/);
+});
+
+test('the manager assistant suggests a new demo superscript and applies the author’s choice', async () => {
+  const { document } = await uiHarness();
+  const byId = (id) => document.getElementById(id);
+  byId('save').click();
+  await until(() => byId('change-review').hidden === false && !byId('confirm-save').disabled);
+  byId('confirm-save').click();
+  await until(() => /Demo changes saved/.test(byId('status').textContent));
+  assert.equal(byId('assistant-demo').hidden, false);
+  byId('assistant-demo').click();
+  await until(() => !byId('assistant-suggestion').hidden);
+  assert.match(byId('assistant-question').textContent, /3/);
+  assert.equal(byId('assistant-link').disabled, false);
+  byId('assistant-link').click();
+  await until(() => /Disclosure linked/.test(byId('assistant-status').textContent));
+  byId('assistant-demo').click();
+  await until(() => !byId('assistant-suggestion').hidden);
+  assert.equal(byId('assistant-link').disabled, true);
+  byId('assistant-ordinary').click();
+  await until(() => /ordinary superscript/.test(byId('assistant-status').textContent));
+});
+
+test('new references and audit use sequence positions during legacy set phaseout', () => {
+  assert.equal(referenceMarkup(['fees', 'offer'], entries), '<sup>2,1</sup>');
+  const audit = auditReferences('<body><main><p><sup>2,1</sup></p></main></body>', entries, 'homepage');
+  assert.equal(audit.references, 2);
+  assert.equal(audit.issues.some((issue) => issue.type === 'error'), false);
+});
+
+test('legacy helper choices use the same nonempty sequence as the rendered footer', async () => {
+  const { document } = await uiHarness('', async (host) => {
+    await putSource(host, '/disclosures/fragments/brokerage-offer', '<body><main></main></body>');
+    host.actions.getSelection = async () => '<sup>1</sup>';
+  });
+  document.getElementById('assistant-check').click();
+  await until(() => !document.getElementById('assistant-suggestion').hidden);
+  assert.match(document.getElementById('assistant-excerpt').textContent, /1 — Trading fees/);
 });

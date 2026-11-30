@@ -129,7 +129,9 @@ export default function decorate(block) {
     const { height } = bar.getBoundingClientRect();
     const bottom = parseFloat(getComputedStyle(bar).bottom) || 0;
     bar.style.setProperty('--floating-dock-height', `${height}px`);
-    reserve.style.height = `${height + bottom + 16}px`;
+    const clearance = `${height + bottom + 16}px`;
+    reserve.style.height = clearance;
+    document.documentElement.style.setProperty('--floating-dock-clearance', clearance);
   });
   observer.observe(bar);
   document.addEventListener('focusin', (event) => {
