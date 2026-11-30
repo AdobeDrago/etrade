@@ -1,3 +1,34 @@
+/*
+ * Shared action decoration. This module has no imports: many blocks and scripts load it
+ * at once, and the test harnesses link modules in parallel.
+ */
+
+/** An http(s) link's URL, or null for other schemes and malformed links. */
+function webURL(link) {
+  let url;
+  try {
+    url = new URL(link.getAttribute('href'), window.location.href);
+  } catch (error) {
+    return null;
+  }
+  return /^https?:$/.test(url.protocol) ? url : null;
+}
+
+/** Preview hosts count as E*TRADE. */
+function isEtradeHost({ hostname }) {
+  return hostname === window.location.hostname
+    || hostname === 'etrade.com' || hostname.endsWith('.etrade.com');
+}
+
+/**
+ * Links leaving E*TRADE open in a new tab. Preview hosts count as E*TRADE, but its
+ * /speedbump/ exit pages (which forward to banks and other partners) count as external.
+ */
+export function isExternalLink(link) {
+  const url = webURL(link);
+  return !!url && (!isEtradeHost(url) || url.pathname.startsWith('/speedbump/'));
+}
+
 /** Normalize authored actions, including imported duplicate arrow links. */
 function label(text) {
   return text.replace(/\barrow_forward\b:?/g, '')
@@ -19,6 +50,37 @@ export function standaloneAction(paragraph) {
   return link;
 }
 
+const actionIcons = {
+  'etrade-action-icon': 'm12 4-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z',
+  'etrade-action-lock': 'M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2ZM9 6a3 3 0 0 1 6 0v2H9Zm4 10v2h-2v-2a2 2 0 1 1 2 0Z',
+  'etrade-action-external': 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7ZM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7Z',
+};
+
+function appendIcon(link, className) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.classList.add(className);
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('focusable', 'false');
+  const path = document.createElementNS(icon.namespaceURI, 'path');
+  path.setAttribute('d', actionIcons[className]);
+  icon.append(path);
+  link.append(icon);
+}
+
+/** Destinations behind the E*TRADE log-on, other than the log-on pages themselves. */
+function requiresLogOn(link) {
+  const url = webURL(link);
+  return url?.hostname === 'us.etrade.com' && /^\/(?:etx\/pxy|e\/t)\//.test(url.pathname)
+    && !/login/i.test(url.pathname);
+}
+
+/** Another site's host. Speedbump pages are E*TRADE pages and open in place. */
+function leavesEtrade(link) {
+  const url = webURL(link);
+  return !!url && !isEtradeHost(url);
+}
+
 export function decorateAction(link, kind, prefix) {
   const variant = kind || 'secondary';
   link.classList.remove(
@@ -33,31 +95,17 @@ export function decorateAction(link, kind, prefix) {
   link.classList.add('etrade-action', `etrade-action-${variant}`);
   if (prefix) link.classList.add(`${prefix}-${variant}`);
   link.removeAttribute('role');
-  if (link.target === '_blank') link.rel = [...new Set([...link.relList, 'noopener', 'noreferrer'])].join(' ');
-  link.querySelectorAll('.etrade-action-icon').forEach((icon) => icon.remove());
-  link.querySelectorAll('.etrade-action-lock').forEach((icon) => icon.remove());
-  if (variant === 'secondary') {
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.classList.add('etrade-action-icon');
-    icon.setAttribute('viewBox', '0 0 24 24');
-    icon.setAttribute('aria-hidden', 'true');
-    icon.setAttribute('focusable', 'false');
-    const path = document.createElementNS(icon.namespaceURI, 'path');
-    path.setAttribute('d', 'm12 4-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z');
-    icon.append(path);
-    link.append(icon);
+  // Button actions to another site open in a new tab and say so with an icon.
+  const external = variant !== 'secondary' && leavesEtrade(link);
+  if (external) link.setAttribute('target', '_blank');
+  if (link.getAttribute('target') === '_blank') {
+    const rel = (link.getAttribute('rel') || '').split(/\s+/).filter(Boolean);
+    link.setAttribute('rel', [...new Set([...rel, 'noopener', 'noreferrer'])].join(' '));
   }
-  if (/^https:\/\/us\.etrade\.com\/etx\/pxy\//.test(link.getAttribute('href'))
-    && /^calculate now$/i.test(link.textContent.trim())) {
-    const lock = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    lock.classList.add('etrade-action-lock');
-    lock.setAttribute('viewBox', '0 0 24 24');
-    lock.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(lock.namespaceURI, 'path');
-    path.setAttribute('d', 'M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2ZM9 6a3 3 0 0 1 6 0v2H9Zm4 10v2h-2v-2a2 2 0 1 1 2 0Z');
-    lock.append(path);
-    link.append(lock);
-  }
+  Object.keys(actionIcons).forEach((name) => link.querySelectorAll(`.${name}`).forEach((icon) => icon.remove()));
+  if (variant === 'secondary') appendIcon(link, 'etrade-action-icon');
+  if (variant !== 'secondary' && requiresLogOn(link)) appendIcon(link, 'etrade-action-lock');
+  if (external) appendIcon(link, 'etrade-action-external');
   return link;
 }
 

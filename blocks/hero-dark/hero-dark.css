@@ -459,8 +459,9 @@ main .section.hero-dark-container:not([data-section-layout="authored"]) > .hero-
 }
 
 @media (width >= 992px) {
+  /* The terms column is half again as wide as the offer heading. */
   .hero-dark.split .hero-dark-offer {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) auto;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
     gap: var(--space-20);
   }
 }

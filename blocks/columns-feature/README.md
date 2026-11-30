@@ -32,7 +32,10 @@ section.
 copy in a bordered panel over the image. Put the image in the first cell and
 the copy in the second cell of the same row. On smaller screens, the panel
 overlaps the bottom of the image. For the Brokerage layout, set the section
-Theme to `Charcoal`, Background to `inverse-raised`, and Spacing to `xl`.
+Theme to `Charcoal`, Background to `inverse-raised`, and Spacing to `xl`. When
+the section sets Spacing, that spacing replaces the band's own vertical padding.
+Planning's "Speak to a pro" uses the same options without Outline, for a filled
+action.
 
 ## Shared style system
 

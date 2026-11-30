@@ -6,6 +6,8 @@ Single block table, one row per account card. Put its heading, copy and CTA link
 
 Standalone action paragraphs use the shared controls: the primary account action is outlined and later actions use text links. Actions align at the bottom without moving inline or legal links. Headings use 1.5rem on mobile and 1.75rem from 768px. Nested authored lists retain their normal layout.
 
+On Planning ("Choose accounts to help shape your plan") the introduction is centered, the cards are rounded without the accent bar, and the primary account action is filled.
+
 ## Optional dynamic rates
 
 Replace a selected numeric value with `{{rate}}` or a named marker such as `{{rate:base}}`, keeping `%`, APY labels and rich text authored. Add a separate **Rate settings** cell to the same row to choose API, manual or hybrid mode, product/field, balance or CD term, override and approved fallback. Settings cells are consumed before decoration; ordinary additional content cells are preserved. Manual and populated hybrid overrides do not request the API.

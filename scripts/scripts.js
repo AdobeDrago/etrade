@@ -5,7 +5,10 @@ import decoratePageTheme from './page-theme.js';
 import decorateDisclosureReferences from './disclosure-references.js';
 import { refreshDisclosureSets } from './disclosure-refresh.js';
 import decoratePageLayout, {
-  localizePageLinks, decoratePricingIntroductions, decoratePageActions,
+  localizePageLinks,
+  decoratePricingIntroductions,
+  decoratePlanningIntroductions,
+  decoratePageActions,
 } from './page-layout.js';
 import isDemoHelperHost from './demo-host.js';
 import startTracking, { decorateTrackingLinks } from './tracking.js';
@@ -205,6 +208,8 @@ export function decorateMain(main) {
   decorateSectionBoundaries(main);
   decorateBlocks(main);
   decorateButtons(main);
+  // Before the sections load, so the split headings do not shift the page.
+  decoratePlanningIntroductions(main);
 }
 
 async function setupDisclosureHints(doc) {

@@ -422,6 +422,55 @@ body.etrade-page .default-content-wrapper > p:first-child:has(+ h2) {
   }
 }
 
+/* Planning introductions: centered on phones, heading beside copy and actions from 768px. */
+body.planning .default-content-wrapper.planning-intro {
+  margin-bottom: var(--space-30);
+  text-align: center;
+}
+
+body.planning .default-content-wrapper.planning-intro > h2 {
+  margin-bottom: var(--space-20);
+  font-size: var(--font-size-32);
+  line-height: calc(36 / 32);
+}
+
+body.planning main .default-content-wrapper.planning-intro .planning-intro-copy > p {
+  margin: 0 0 var(--space-20);
+}
+
+body.planning main .default-content-wrapper.planning-intro .planning-intro-copy > p:last-child {
+  margin-bottom: 0;
+}
+
+body.planning .planning-intro-actions {
+  justify-content: center;
+}
+
+@media (width >= 768px) {
+  body.planning .default-content-wrapper.planning-intro {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: var(--space-20);
+    align-items: center;
+    text-align: left;
+  }
+
+  body.planning .default-content-wrapper.planning-intro > h2 {
+    grid-column: span 7;
+    margin: 0;
+    font-size: var(--font-size-44);
+    line-height: calc(48 / 44);
+  }
+
+  body.planning .planning-intro-copy {
+    grid-column: span 5;
+  }
+
+  body.planning .planning-intro-actions {
+    justify-content: flex-start;
+  }
+}
+
 /* Shared shell and inline references belong to the page, outside block scopes. */
 body > header {
   container: header-chrome / inline-size;

@@ -342,36 +342,6 @@ body.homepage main > .section:not([data-section-layout="authored"]).banking-feat
   }
 }
 
-body.planning .columns-feature .columns-feature-copy h2 {
-  font-size: var(--font-size-28);
-  line-height: calc(32 / 28);
-}
-
-@media (width >= 768px) {
-  body.planning .columns-feature .columns-feature-copy {
-    width: 100%;
-    padding: 0;
-  }
-
-  body.planning .columns-feature .columns-feature-copy:has(> p:first-child + h2) h2 {
-    max-width: none;
-    font-size: var(--font-size-40);
-    line-height: calc(44 / 40);
-  }
-}
-
-@media (width >= 1200px) {
-  body.planning .columns-feature > div {
-    grid-template-columns: 460px minmax(0, 1fr);
-    gap: var(--space-80);
-  }
-
-  body.planning .columns-feature .columns-feature-copy {
-    max-width: 544px;
-    margin: 0;
-  }
-}
-
 /* Adapt to the space provided by the section, including enlarged text. */
 @container block-layout (width < 38rem) {
   main .section .columns-feature > div {
@@ -480,6 +450,11 @@ main .section.banking-feature .columns-feature.band .columns-feature-actions .et
   padding-inline: 0;
 }
 
+/* Authored section spacing replaces the band's own vertical padding instead of adding to it. */
+main .section[data-section-spacing] .columns-feature.overlap {
+  padding-block: 0;
+}
+
 .columns-feature.overlap > div:has(> :is(.columns-feature-media, .columns-feature-copy)) {
   grid-template-columns: minmax(0, 1fr);
   max-inline-size: 46.3125rem;
@@ -580,5 +555,45 @@ main .section.banking-feature .columns-feature.band .columns-feature-actions .et
     .columns-feature.overlap .columns-feature-copy:has(> p:first-child + h2) h2 {
       max-width: 28rem;
     }
+  }
+}
+
+/* Planning's Total Wealth View feature. Its advisor band uses the shared Overlap styles. */
+body.planning main .columns-feature:not(.overlap) .columns-feature-copy h2 {
+  font-size: var(--font-size-24);
+  line-height: calc(28 / 24);
+}
+
+@media (width < 768px) {
+  body.planning .columns-feature:not(.overlap, .band, .award) .columns-feature-copy {
+    text-align: center;
+  }
+
+  body.planning .columns-feature:not(.overlap, .band, .award) .columns-feature-actions {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+
+@media (width >= 768px) {
+  body.planning main .columns-feature:not(.overlap) .columns-feature-copy h2 {
+    max-width: none;
+    font-size: var(--font-size-32);
+    font-weight: var(--font-weight-medium);
+    line-height: calc(36 / 32);
+  }
+
+  body.planning .columns-feature:not(.overlap) .columns-feature-copy h2 + p {
+    margin-bottom: var(--space-30);
+  }
+
+  /* The second action starts halfway across the copy. */
+  body.planning .columns-feature:not(.award, .band) .columns-feature-actions {
+    grid-template-columns: calc((100% + var(--space-20)) / 2 - var(--space-20)) minmax(0, 1fr);
+  }
+
+  /* The advisor heading fits on one line in the panel. */
+  body.planning .columns-feature.overlap .columns-feature-copy:has(> p:first-child + h2) h2 {
+    max-width: none;
   }
 }
