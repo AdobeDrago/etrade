@@ -1,4 +1,4 @@
-import { disclosureFragmentPath } from '../../../scripts/disclosure-sets.js';
+import { disclosureAnchorId, disclosureFragmentPath } from '../../../scripts/disclosure-sets.js';
 
 const parse = (html) => new DOMParser().parseFromString(html, 'text/html');
 const NUMBER_GROUP = /^[1-9]\d*(?:\s*,\s*[1-9]\d*)*$/;
@@ -16,13 +16,19 @@ export async function copyAssistantContent(
       'text/html': new Blob([html], { type: 'text/html' }),
       'text/plain': new Blob([text], { type: 'text/plain' }),
     })]);
-  } else await clipboard.writeText(text);
+    return true;
+  }
+  await clipboard.writeText(text);
+  return false;
 }
 
 function numbered(entries, namespace) {
+  if (!entries.length || !entries.every((entry) => disclosureFragmentPath(entry?.fragment))) {
+    return false;
+  }
+  if (entries.every((entry) => /^[a-z][a-z0-9]*$/.test(entry.disclosureId || ''))) return true;
   return typeof namespace === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(namespace)
-    && entries.length > 0
-    && entries.every((entry) => disclosureFragmentPath(entry.fragment));
+    && entries.every((entry, index) => entry.disclosureId === String(index + 1));
 }
 
 function referenceHTML(candidate) {
@@ -39,9 +45,12 @@ export function superscriptCandidates(
   { includeLinked = false } = {},
 ) {
   if (typeof snapshot?.html !== 'string' || !numbered(entries, namespace)) return [];
-  const targets = Object.fromEntries(entries.map((entry, index) => [String(index + 1),
-    /^[1-9]\d*$/.test(entry.disclosureId)
-      ? `#disclosure-${namespace}-${index + 1}` : `#disclosure-${entry.disclosureId}`]));
+  const setNamespace = entries[0].disclosureId === '1' ? namespace : undefined;
+  const targets = Object.fromEntries(entries.map((_, index) => [
+    String(index + 1), `#${disclosureAnchorId(index + 1, setNamespace)}`,
+  ]));
+  const hrefs = new Set(Object.values(targets));
+  if (!setNamespace) entries.forEach(({ disclosureId }) => hrefs.add(`#disclosure-${disclosureId}`));
   const doc = parse(snapshot.html);
   const blockIndex = snapshot.selection?.blockIndex;
   const indexed = Number.isSafeInteger(blockIndex) && blockIndex >= 0
@@ -53,7 +62,7 @@ export function superscriptCandidates(
     const outer = sup.closest('a[href]');
     const links = [...sup.querySelectorAll('a[href]'), ...(outer ? [outer] : [])];
     if (links.length && (!includeLinked || links.some((link) => (
-      !Object.values(targets).includes(link.getAttribute('href'))
+      !hrefs.has(link.getAttribute('href'))
     )))) return [];
     if (outer && (outer !== sup.parentElement || outer.children.length !== 1
       || outer.textContent.trim() !== text)) return [];
@@ -275,8 +284,9 @@ export default function mountDisclosureAssistant({
     output.hidden = false;
     output.value = text;
     try {
-      await copyText(text, html);
-      report('Copied. Paste it over the selected superscript in DA.');
+      const rich = await copyText(text, html);
+      report(html && rich === false ? 'Copied the numbers. Paste in DA and apply Superscript.'
+        : 'Copied. Paste it over the selected superscript in DA.');
     } catch {
       report('Copy the text below manually. For a disclosure, paste into the existing superscript.');
     }

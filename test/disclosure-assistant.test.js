@@ -246,8 +246,15 @@ test('inline hint identity never collides with an authored element', () => {
 
 test('manager suggests by sequence while the existing set still has letter IDs', () => {
   const legacy = entries.map((entry, index) => ({ ...entry, disclosureId: ['a', 'b', 'c'][index] }));
-  const [candidate] = superscriptCandidates(snapshot('<sup>2</sup>'), legacy, 'homepage');
-  assert.equal(candidate?.linkable, true);
+  ['homepage', undefined].forEach((namespace) => {
+    const [candidate] = superscriptCandidates(snapshot('<sup>2</sup>'), legacy, namespace);
+    assert.equal(candidate?.linkable, true);
+    assert.equal(parse(updatedSuperscriptBlock(candidate, 'link')).querySelector('sup a').getAttribute('href'), '#disclosure-2');
+    ['#disclosure-b', '#disclosure-2'].forEach((href) => {
+      const [existing] = superscriptCandidates(snapshot(`<sup><a href="${href}">2</a></sup>`), legacy, namespace, { includeLinked: true });
+      assert.equal(existing?.targets['2'], '#disclosure-2');
+    });
+  });
 });
 
 test('an unmatched superscript can choose an existing disclosure from manager alternatives', async () => {

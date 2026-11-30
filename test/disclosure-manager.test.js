@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { DOMParser, parseHTML } from 'linkedom';
+import { DOMParser as ProseParser, Schema } from 'prosemirror-model';
+import { EditorState } from 'prosemirror-state';
 import {
   auditReferences, orderedEntries, pageDisclosurePath, parseSetSource,
   referenceMarkup, reorderedSource, resolveSetPath, saveOrder, sourceUrl, validateSet,
@@ -252,7 +254,7 @@ test('changed sources and failed saves keep the original snapshot and never repo
   assert.deepEqual(model.data.disclosures, entries);
 });
 
-async function uiHarness(query = '', configureSdk = null) {
+async function uiHarness(query = '', configureSdk = null, clipboard = null) {
   const base = new URL('../', import.meta.url);
   const entry = '/tools/plugins/disclosure-manager/disclosure-manager.js';
   const html = await readFile(new URL(`.${entry.replace(/\.js$/, '.html')}`, base), 'utf8');
@@ -260,7 +262,11 @@ async function uiHarness(query = '', configureSdk = null) {
   window.location = new URL(`http://localhost:3000/tools/plugins/disclosure-manager/disclosure-manager.html?${configureSdk ? 'host=1' : 'demo=1'}${query}`);
   const hostSdk = configureSdk ? await demoSdk(() => {}) : undefined;
   if (hostSdk) { await configureSdk(hostSdk); window.parent = {}; }
+  if (clipboard) {
+    window.ClipboardItem = function ClipboardItem(types) { return { types }; };
+  }
   const contextVm = vm.createContext({
+    navigator: { clipboard },
     document,
     window,
     DOMParser: BrowserParser,
@@ -374,6 +380,44 @@ test('demo UI reviews all affected sources before migrating and inserting groupe
   assert.ok(byId('audit-output').querySelector('.error'));
 });
 
+test('copying a reference pastes grouped superscripts inline in a heading or paragraph', async () => {
+  let copied;
+  const clipboard = { write: async ([item]) => { copied = item.types; } };
+  const { document, window } = await uiHarness('', (sdk) => {
+    sdk.actions.sendHTML = () => assert.fail('Copy must leave the editor selection alone');
+  }, clipboard);
+  const byId = (id) => document.getElementById(id);
+  const boxes = byId('disclosure-list').querySelectorAll('input');
+  [1, 0].forEach((index) => {
+    boxes[index].checked = true;
+    boxes[index].dispatchEvent(new window.Event('change'));
+  });
+  byId('copy-reference').click();
+  await until(() => /Copied/.test(byId('status').textContent));
+  assert.equal(await copied['text/plain'].text(), '2,1');
+  const markup = await copied['text/html'].text();
+  assert.equal(markup, '<sup>2,1</sup>');
+  const schema = new Schema({
+    nodes: {
+      doc: { content: 'block+' }, text: {}, paragraph: { group: 'block', content: 'text*' }, heading: { group: 'block', content: 'text*' },
+    },
+    marks: { sup: { parseDOM: [{ tag: 'sup' }] } },
+  });
+  const parser = ProseParser.fromSchema(schema);
+  const slice = parser.parseSlice(new BrowserParser().parseFromString(`<body>${markup}</body>`, 'text/html').body);
+  ['heading', 'paragraph'].forEach((tag) => {
+    const doc = schema.node('doc', null, schema.node(tag, null, schema.text('Claim here')));
+    const { tr } = EditorState.create({ doc });
+    tr.replaceRange(6, 6, slice);
+    assert.equal(tr.doc.childCount, 1);
+    assert.equal(tr.doc.firstChild.type.name, tag);
+    assert.equal(tr.doc.firstChild.textContent, 'Claim2,1 here');
+    assert.equal(tr.doc.firstChild.child(1).marks[0].type.name, 'sup');
+  });
+  byId('disclosure-list').querySelector('button[aria-label="Move offer down"]').click();
+  assert.equal(byId('copy-reference').disabled, true);
+});
+
 test('changing a proposed order invalidates its old change review', async () => {
   const { document } = await uiHarness();
   const byId = (id) => document.getElementById(id);
@@ -449,6 +493,29 @@ test('a host without saveDocument requires acknowledgment before source review',
   sdk.demo.addSuperscript();
   assert.equal(byId('saved-page').checked, false);
   assert.equal(byId('change-review').hidden, true);
+});
+
+test('editing the page while the site scan runs requires a fresh review', async () => {
+  const { document, sdk } = await uiHarness('', () => {});
+  const byId = (id) => document.getElementById(id);
+  const request = sdk.actions.daFetch;
+  let resume;
+  sdk.actions.daFetch = async (url, options) => {
+    if (!resume && new URL(url).pathname.startsWith('/list/')) {
+      await new Promise((resolve) => { resume = resolve; });
+    }
+    return request(url, options);
+  };
+  byId('save').click();
+  await until(() => Boolean(resume));
+  sdk.demo.addSuperscript();
+  resume();
+  await until(() => !byId('save').disabled);
+  assert.equal(byId('change-review').hidden, true);
+  assert.equal(byId('confirm-save').disabled, true);
+  assert.match(byId('status').textContent, /changed/i);
+  byId('save').click();
+  await until(() => !byId('change-review').hidden);
 });
 
 test('numeric-collision consent approves only the exact reviewed sources and resets on cancel', async () => {

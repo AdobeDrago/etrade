@@ -28,6 +28,10 @@ export function disclosureSetRequest(value, base = window.location.href) {
   return `${DELIVERY_ORIGIN}/${preview ? 'preview' : 'live'}${SITE_PATH}${path}`;
 }
 
+export function disclosureAnchorId(number, namespace) {
+  return `disclosure-${namespace ? `${namespace}-` : ''}${number}`;
+}
+
 /** Numeric identities are positional; legacy identities retain their existing contract. */
 export function disclosureSetMode(payload) {
   const set = payload?.data ?? payload;

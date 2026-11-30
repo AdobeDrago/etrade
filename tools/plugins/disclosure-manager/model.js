@@ -1,4 +1,6 @@
-import { disclosureFragmentPath, disclosureSetEntries, disclosureSetMode } from '../../../scripts/disclosure-sets.js';
+import {
+  disclosureAnchorId, disclosureFragmentPath, disclosureSetEntries, disclosureSetMode,
+} from '../../../scripts/disclosure-sets.js';
 
 const parse = (html) => new DOMParser().parseFromString(html, 'text/html');
 
@@ -180,7 +182,7 @@ export function auditReferences(html, entries, namespace) {
   const numeric = namespace && entries.every((item) => /^[1-9]\d*$/.test(item.disclosureId));
   const targets = new Map(disclosureSetEntries({ id: namespace, disclosures: entries })
     .map(({ disclosureId, label }) => [disclosureId, {
-      id: disclosureId, label, anchor: numeric ? `${namespace}-${label}` : label,
+      id: disclosureId, label, anchor: disclosureAnchorId(label, numeric ? namespace : undefined),
     }]));
   // New citations always identify a position; old identifiers are read-only aliases.
   entries.forEach((item, index) => {
@@ -223,7 +225,7 @@ export function auditReferences(html, entries, namespace) {
       type: 'ok',
       message: `Marker ${text} → ${ids.map((id) => {
         const target = targets.get(id);
-        return `${target.label} (#disclosure-${target.anchor})`;
+        return `${target.label} (#${target.anchor})`;
       }).join(', ')}.`,
     });
   });
@@ -233,15 +235,18 @@ export function auditReferences(html, entries, namespace) {
   return { issues, references };
 }
 
-export function referenceMarkup(ids, entries) {
+export function referenceNumbers(ids, entries) {
   const valid = new Set(entries.map((item) => item.disclosureId));
   if (!ids.length || ids.some((id) => !/^(?:[a-z][a-z0-9]*|[1-9]\d*)$/.test(id) || !valid.has(id))) {
     throw new Error('Select a disclosure from this set.');
   }
-  const numbers = [...new Set(ids)].map((id) => (
+  return [...new Set(ids)].map((id) => (
     entries.findIndex((entry) => entry.disclosureId === id) + 1
-  ));
-  return `<sup>${numbers.join(',')}</sup>`;
+  )).join(',');
+}
+
+export function referenceMarkup(ids, entries) {
+  return `<sup>${referenceNumbers(ids, entries)}</sup>`;
 }
 
 export async function readSource(context, path, request) {

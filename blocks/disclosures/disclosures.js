@@ -1,7 +1,8 @@
 import { loadFragment } from '../fragment/fragment.js';
 import { decorateIcons } from '../../scripts/aem.js';
 import {
-  disclosureFragmentPath, disclosureSetEntries, disclosureSetRequest, loadDisclosureSet,
+  disclosureAnchorId, disclosureFragmentPath, disclosureSetEntries, disclosureSetRequest,
+  loadDisclosureSet,
 } from '../../scripts/disclosure-sets.js';
 import decorateDisclosureReferences, { clearDisclosureReferences } from '../../scripts/disclosure-references.js';
 import { registerDisclosureSet } from '../../scripts/disclosure-refresh.js';
@@ -44,7 +45,7 @@ function renderDisclosures(block, entries) {
     decorateIcons(content);
     if (/^\d+$/.test(label)) {
       const number = disclosureId ? list.children.length + 1 : Number(label);
-      content.id = `disclosure-${namespace ? `${namespace}-` : ''}${number}`;
+      content.id = disclosureAnchorId(number, namespace);
       if (disclosureId && !namespace) {
         const alias = document.createElement('span');
         alias.className = 'disclosures-alias';

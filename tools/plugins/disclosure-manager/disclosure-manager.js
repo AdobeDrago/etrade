@@ -1,6 +1,6 @@
 import {
   auditReferences, orderedEntries, pageDisclosurePath, parseSetSource,
-  readSource, referenceMarkup, resolveSetPath, validateSet,
+  readSource, referenceMarkup, referenceNumbers, resolveSetPath, validateSet,
 } from './model.js';
 import { footerEntries, footerPreview, previewContent } from './preview.js';
 import { disclosureFragmentPath, disclosureSetMode } from '../../../scripts/disclosure-sets.js';
@@ -8,7 +8,7 @@ import { planAffectedSources } from './inventory.js';
 import {
   applyOperation, readOperation, restoreOperation, resumeOperation,
 } from './operations.js';
-import mountDisclosureAssistant from './assistant.js';
+import mountDisclosureAssistant, { copyAssistantContent } from './assistant.js';
 import { prepareAuthorSync, notifyAuthorSync } from './author-sync.js';
 
 const demo = new URLSearchParams(window.location.search).get('demo') === '1';
@@ -23,6 +23,7 @@ let setIssues = [];
 let reviewed;
 let pending;
 let liveHtml;
+let pageRevision = 0;
 let assistant;
 const selected = new Set();
 const emptyFragments = new Set();
@@ -53,10 +54,13 @@ function updateControls() {
   byId('save').textContent = legacy ? 'Convert to numbered references' : 'Save order';
   byId('save').disabled = busy || !valid() || needsRecovery() || (!dirty() && !legacy);
   byId('reset').disabled = busy || !model || !dirty();
-  byId('insert').disabled = busy || !valid() || needsRecovery() || dirty() || !selected.size
+  const unavailable = busy || !valid() || needsRecovery() || dirty() || !selected.size;
+  byId('copy-reference').disabled = unavailable;
+  byId('copy-reference').hidden = !selected.size;
+  byId('insert').disabled = unavailable || typeof sdk?.actions?.sendHTML !== 'function'
     || (!demo && (sdk.context.view !== 'edit' || model.path === sdk.context.path.replace(/\.html$/, '')));
   byId('insert').hidden = !selected.size;
-  byId('insert').title = dirty() ? 'Save the new order before inserting a reference.' : 'Insert the selected disclosure numbers.';
+  byId('insert').title = 'Insert the selected numbers in a separate paragraph in DA.';
   document.querySelectorAll('.disclosure-item input, .move-actions button').forEach((control) => {
     control.disabled = busy || needsRecovery() || control.dataset.unavailable === 'true';
   });
@@ -304,6 +308,7 @@ async function save(approvedReview) {
   status('Checking the site for affected pages and shared content…');
   try {
     const site = contextKey();
+    const revision = pageRevision;
     const saved = typeof sdk.actions.saveDocument === 'function'
       ? await sdk.actions.saveDocument() : null;
     if (!saved?.ok) {
@@ -318,7 +323,9 @@ async function save(approvedReview) {
       candidate = await planAffectedSources(sdk.context, model, order, sdk.actions.daFetch);
       candidate.contextKey = site;
     } else if (approvedReview) byId('confirm-numeric').checked = true;
-    if (site !== contextKey()) throw new Error('The connected page changed. Refresh before reviewing.');
+    if (site !== contextKey() || revision !== pageRevision) {
+      throw new Error('The page changed during review. Save your current edits and review again.');
+    }
     reviewed = candidate;
     byId('change-review').hidden = false;
     byId('review-summary').textContent = `${reviewed.scanned} sources checked · ${reviewed.affectedPages.length} affected page(s). ${reviewed.mapping.map(([before, after]) => `${before} → ${after}`).join(', ')}`;
@@ -435,11 +442,23 @@ byId('reset').addEventListener('click', () => {
   render();
   status('Restored the saved order.');
 });
-byId('insert').addEventListener('click', () => {
+byId('copy-reference').addEventListener('click', async () => {
+  if (byId('copy-reference').disabled) return;
+  const numbers = referenceNumbers([...selected], entries());
   try {
-    sdk.actions.sendHTML(referenceMarkup([...selected], entries()));
-    if (!demo) sdk.actions.closeLibrary();
-  } catch (error) { status(error.message, true); }
+    const rich = await copyAssistantContent(numbers, `<sup>${numbers}</sup>`);
+    status(rich ? 'Copied. Paste the superscript directly after the claim in DA.'
+      : 'Copied the numbers. Paste after the claim in DA and apply Superscript.');
+  } catch {
+    status(`Clipboard unavailable. Type ${numbers} after the claim in DA and apply Superscript.`);
+  }
+});
+byId('insert').addEventListener('click', async () => {
+  if (byId('insert').disabled) return;
+  try {
+    await sdk.actions.sendHTML(referenceMarkup([...selected], entries()));
+    if (!demo) sdk.actions.closeLibrary?.();
+  } catch (error) { status(error.message || 'The editor could not insert the reference.', true); }
 });
 
 async function init() {
@@ -459,6 +478,7 @@ async function init() {
   if (!sdk?.context || !sdk.actions?.daFetch) throw new Error('Open Disclosure Manager through the DA Library to connect to your page.');
   sdk.actions.subscribeLiveDocument?.(({ html }) => {
     if (liveHtml !== undefined && liveHtml !== html) {
+      pageRevision += 1;
       byId('saved-page').checked = false;
       invalidateReview();
     }
