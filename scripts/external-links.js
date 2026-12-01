@@ -1,20 +1,7 @@
-/**
- * Links leaving E*TRADE open in a new tab. Preview hosts count as E*TRADE, but its
- * /speedbump/ exit pages (which forward to banks and other partners) count as external.
- */
-export function isExternalLink(link) {
-  let url;
-  try {
-    url = new URL(link.getAttribute('href'), window.location.href);
-  } catch (error) {
-    return false;
-  }
-  if (!/^https?:$/.test(url.protocol)) return false;
-  const { hostname, pathname } = url;
-  const isEtrade = hostname === window.location.hostname
-    || hostname === 'etrade.com' || hostname.endsWith('.etrade.com');
-  return !isEtrade || pathname.startsWith('/speedbump/');
-}
+// The rule lives with the shared actions, which must stay free of imports.
+import { isExternalLink } from './actions.js';
+
+export { isExternalLink };
 
 /** Give external links target="_blank", and every new-tab link rel="noopener noreferrer". */
 export default function openExternalLinks(container) {

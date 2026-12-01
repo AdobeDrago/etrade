@@ -307,12 +307,17 @@ main .section > .cards-article-wrapper:has(> .cards-article:is(.carousel, .stage
     margin: 0 0 var(--space-20);
   }
 
+  /* The dots sit on a white pill centered below the cards. */
   .cards-article.carousel .cards-article-dots:not([hidden]) {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
+    align-self: center;
     gap: 0.4rem;
-    margin-top: var(--space-36);
+    margin-top: var(--space-24);
+    border-radius: var(--radius-pill);
+    padding: var(--space-12) var(--space-16);
+    background: var(--color-surface-default);
   }
 }
 
@@ -324,6 +329,28 @@ main .section > .cards-article-wrapper:has(> .cards-article:is(.carousel, .stage
 
 body.planning .section:not([data-section-layout="authored"]):has(.cards-article.carousel) .default-content-wrapper > h2 {
   margin-bottom: var(--space-24);
+}
+
+/* The dots pill closes the section, just above the FAQ. */
+body.planning main > .section:not([data-section-layout="authored"]):has(.cards-article.carousel) {
+  padding-bottom: var(--space-20);
+}
+
+/* Article headings stay at the reference sizes at every width. */
+.cards-article.carousel .cards-article-heading {
+  font-size: var(--font-size-18);
+  line-height: calc(22 / 18);
+}
+
+.cards-article.stages .cards-article-heading {
+  font-size: var(--font-size-22);
+  line-height: calc(26 / 22);
+}
+
+@media (width >= 768px) {
+  .cards-article.stages .cards-article-heading {
+    line-height: calc(32 / 22);
+  }
 }
 
 /* Stages: life-stage buttons, each followed by its article. One stage is open at a time. */

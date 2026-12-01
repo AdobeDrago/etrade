@@ -43,6 +43,7 @@ async function harness(body, loadSection, theme = '', realCMP = false, overrides
       default: noop,
       localizePageLinks: noop,
       decoratePricingIntroductions: noop,
+      decoratePlanningIntroductions: noop,
       decoratePageActions: noop,
     },
     './demo-host.js': { default: () => realCMP },

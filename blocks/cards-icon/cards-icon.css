@@ -183,29 +183,18 @@
   padding: var(--space-10) 0.9375rem;
 }
 
+/* Tools: up to three columns with outlined actions; the offer's action is light on dark. */
 .cards-icon.tools {
   --card-min-width: 10rem;
 }
 
-.cards-icon.tools .cards-icon-heading {
-  font-size: var(--font-size-20);
-  line-height: 1.4;
+.cards-icon.tools .cards-icon-actions {
+  padding-top: var(--space-8);
 }
 
-.cards-icon.tools .cards-icon-body p {
-  font-size: var(--font-size-16);
-  line-height: 1.25;
-}
-
-@media (width >= 768px) {
-  .cards-icon.tools .cards-icon-heading {
-    font-size: var(--font-size-20);
-    line-height: 1.6;
-  }
-
-  .cards-icon.tools > ul {
-    --card-columns: 4;
-  }
+.cards-icon.tools .cards-icon-offer .etrade-action-outline:any-link:not(:hover) {
+  border-color: var(--color-border-control);
+  color: var(--color-text-inverse);
 }
 
 .cards-icon.welcome-back > ul {
@@ -288,9 +277,10 @@ body.planning .section:not([data-section-layout="authored"]):has(.cards-icon.pla
   text-align: center;
 }
 
-body.planning .section:not([data-section-layout="authored"]):where(:has(.cards-icon.tools)) .default-content-wrapper {
-  max-width: 820px;
-  text-align: center;
+/* The tools introduction lines up with the card grid: two cards for the heading, one for its copy. */
+body.planning .section:not([data-section-layout="authored"]):has(.cards-icon.tools) .planning-intro > h2 {
+  font-size: var(--font-size-28);
+  line-height: calc(32 / 28);
 }
 
 body.why-etrade .section:not([data-section-layout="authored"]):has(.cards-icon) .default-content-wrapper {
@@ -308,8 +298,14 @@ body.why-etrade .section:not([data-section-layout="authored"]):has(.cards-icon) 
     line-height: calc(48 / 44);
   }
 
-  body.planning .section:not([data-section-layout="authored"]):where(:has(.cards-icon.tools)) .default-content-wrapper {
-    max-width: var(--layout-copy-max);
+  body.planning .section:not([data-section-layout="authored"]):has(.cards-icon.tools) .planning-intro > h2 {
+    grid-column: span 8;
+    font-size: var(--font-size-36);
+    line-height: calc(40 / 36);
+  }
+
+  body.planning .section:not([data-section-layout="authored"]):has(.cards-icon.tools) .planning-intro-copy {
+    grid-column: span 4;
   }
 
   body.why-etrade .section:not([data-section-layout="authored"]):has(.cards-icon) .default-content-wrapper {
