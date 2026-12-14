@@ -6,6 +6,29 @@ export const cardGlyphs = new Set([
   'ira-selector', 'money-automatic-investing', 'calculator', 'add-funds', 'idea',
 ]);
 
+/** Named icons stored as SVG files in /icons, for icons outside the glyph set. */
+export const cardIcons = new Set(['school', 'balanced']);
+
+/** Replace a named icon cell (glyph, SVG file, or offer marker) with its media. */
+function decorateIconCell(cell, name, token) {
+  if (token.toLowerCase() === 'offer') cell.replaceChildren();
+  if (cardGlyphs.has(token)) {
+    const glyph = document.createElement('span');
+    glyph.className = `${name}-glyph ${name}-glyph-${token}`;
+    glyph.setAttribute('aria-hidden', 'true');
+    cell.replaceChildren(glyph);
+  }
+  if (cardIcons.has(token)) {
+    const image = document.createElement('img');
+    image.src = `${window.hlx?.codeBasePath || ''}/icons/${token}.svg`;
+    image.alt = '';
+    image.width = 72;
+    image.height = 72;
+    image.loading = 'lazy';
+    cell.replaceChildren(image);
+  }
+}
+
 /** Merge optional author cells without discarding rich text or image sources. */
 export function mergeCells(row, content) {
   [...row.children].forEach((cell) => content.append(...cell.childNodes));
@@ -34,14 +57,7 @@ export default function buildCards(block, { icon = false, numbered = false, acti
     // Named glyphs survive DA serialization, unlike an empty icon-font element.
     const token = row.children.length > 1 ? row.firstElementChild.textContent.trim() : '';
     const offer = icon && token.toLowerCase() === 'offer';
-    if (offer) row.firstElementChild.replaceChildren();
-    if (icon && cardGlyphs.has(token)) {
-      row.firstElementChild.replaceChildren();
-      const glyph = document.createElement('span');
-      glyph.className = `${name}-glyph ${name}-glyph-${token}`;
-      glyph.setAttribute('aria-hidden', 'true');
-      row.firstElementChild.append(glyph);
-    }
+    if (icon) decorateIconCell(row.firstElementChild, name, token);
     mergeCells(row, body);
     const media = numbered ? null : extractMedia(body, icon
       ? 'picture, img, svg, i.et-icon, i[class*="et-"], .icon, .cards-icon-glyph'

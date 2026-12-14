@@ -13,6 +13,8 @@ export default async function decorate(block) {
   const structured = loadStructuredCards(block);
   if (structured) await structured;
   const rates = decorateCardRates(block);
+  // Planning's account cards lead with a filled action, as on the reference.
+  const primaryKind = document.body.classList.contains('planning') ? 'primary' : 'outline';
   const ul = document.createElement('ul');
   [...block.children].forEach((row) => {
     const cells = [...row.children];
@@ -23,7 +25,7 @@ export default async function decorate(block) {
     cells.forEach((cell) => body.append(...cell.childNodes));
     li.append(body);
 
-    const actions = groupActions(body, 'cards-account', 'outline');
+    const actions = groupActions(body, 'cards-account', primaryKind);
     if (actions.children.length) li.append(actions);
 
     ul.append(li);

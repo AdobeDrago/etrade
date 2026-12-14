@@ -69,7 +69,7 @@
   fill: currentcolor;
 }
 
-.etrade-actions .etrade-action-lock {
+.etrade-actions :is(.etrade-action-lock, .etrade-action-external) {
   width: 0.875rem;
   height: 0.875rem;
   fill: currentcolor;

@@ -32,17 +32,34 @@ export function localizePageLinks(root) {
   });
 }
 
+/** Put an introduction's heading beside its remaining copy and authored actions. */
+function splitIntroduction(intro, prefix, kind = 'primary') {
+  const heading = intro.querySelector(':scope > h2');
+  if (!heading || intro.classList.contains(prefix)) return;
+  const copy = document.createElement('div');
+  copy.className = `${prefix}-copy`;
+  [...intro.childNodes].filter((node) => node !== heading).forEach((node) => copy.append(node));
+  groupActions(copy, prefix, kind);
+  intro.classList.add(prefix);
+  intro.append(copy);
+}
+
 /** The live pricing introduction shares a row with its copy and authored actions. */
 export function decoratePricingIntroductions(main) {
   main.querySelectorAll('.section:has(.cards-pricing) > .default-content-wrapper').forEach((intro) => {
-    const heading = intro.querySelector(':scope > h2');
-    if (!heading || intro.classList.contains('pricing-intro')) return;
-    const copy = document.createElement('div');
-    copy.className = 'pricing-intro-copy';
-    [...intro.childNodes].filter((node) => node !== heading).forEach((node) => copy.append(node));
-    groupActions(copy, 'pricing-intro');
-    intro.classList.add('pricing-intro');
-    intro.append(copy);
+    splitIntroduction(intro, 'pricing-intro');
+  });
+}
+
+/**
+ * Planning's retirement plan, tools and ideas introductions put the heading beside its copy.
+ * The ideas action is outlined, as on the reference.
+ */
+export function decoratePlanningIntroductions(main) {
+  if (!document.body.classList.contains('planning')) return;
+  main.querySelectorAll(':scope > .section:is(:has(.columns.feature-grid), :has(.cards-icon.tools), :has(.cards-article.stages)) > .default-content-wrapper').forEach((intro) => {
+    const outline = intro.closest('.section').querySelector('.cards-article.stages');
+    splitIntroduction(intro, 'planning-intro', outline ? 'outline' : 'primary');
   });
 }
 

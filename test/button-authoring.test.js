@@ -38,6 +38,7 @@ async function render(markup) {
   await actions.evaluate();
   return {
     main,
+    actions: actions.namespace,
     decorate: () => scripts.namespace.decorateMain(main),
     group: () => actions.namespace.groupActions(main.querySelector('.default-content-wrapper'), 'homepage'),
   };
@@ -112,4 +113,32 @@ test('homepage action grouping retains authored filled and outlined buttons in e
   assert.ok(links[2].classList.contains('etrade-action-secondary'));
   assert.equal(links[0].querySelector('.etrade-action-icon'), null);
   assert.ok(links[2].querySelector('.etrade-action-icon'));
+});
+
+test('button actions mark log-on destinations and other sites, but not text links, log-on or speedbump pages', async () => {
+  const page = await render('');
+  const decorate = (href, kind, text = 'Get started') => {
+    const anchor = page.main.ownerDocument.createElement('a');
+    anchor.setAttribute('href', href);
+    anchor.textContent = text;
+    page.main.append(anchor);
+    return page.actions.decorateAction(anchor, kind, 'test');
+  };
+  const icons = (action) => ['etrade-action-icon', 'etrade-action-lock', 'etrade-action-external']
+    .filter((name) => action.querySelector(`.${name}`));
+  assert.deepEqual(icons(decorate('https://us.etrade.com/etx/pxy/risk-analyzer?icid=a', 'outline')), ['etrade-action-lock']);
+  assert.deepEqual(icons(decorate('https://us.etrade.com/e/t/plan/retirement/rmd', 'outline', 'Calculate now')), ['etrade-action-lock']);
+  assert.deepEqual(icons(decorate('https://us.etrade.com/etx/pxy/my-profile/external-accounts', 'primary', 'Link my accounts')), ['etrade-action-lock']);
+  assert.deepEqual(icons(decorate('https://us.etrade.com/etx/pxy/login', 'primary', 'Log on')), []);
+  assert.deepEqual(icons(decorate('https://us.etrade.com/etx/pxy/risk-analyzer', 'secondary')), ['etrade-action-icon']);
+  const external = decorate('https://advisor.morganstanley.com/advisormatch?skipIntro=true', 'primary');
+  assert.deepEqual(icons(external), ['etrade-action-external']);
+  assert.equal(external.getAttribute('target'), '_blank');
+  assert.equal(external.getAttribute('rel'), 'noopener noreferrer');
+  const speedbump = decorate('https://us.etrade.com/speedbump/education?target=https://example.com', 'primary', 'Open an account');
+  assert.deepEqual(icons(speedbump), []);
+  assert.equal(speedbump.getAttribute('target'), null);
+  assert.deepEqual(icons(decorate('https://express.etrade.com/etx/rtao/ma/account-category', 'primary', 'Open an account')), []);
+  page.actions.decorateAction(external, 'primary', 'test');
+  assert.equal(external.querySelectorAll('svg').length, 1);
 });

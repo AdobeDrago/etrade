@@ -82,3 +82,49 @@
     line-height: calc(32 / 28);
   }
 }
+
+/* Planning: rounded cards without the accent bar, below a centered introduction. */
+body.planning .section:not([data-section-layout="authored"]):has(.cards-account) .default-content-wrapper {
+  text-align: center;
+}
+
+body.planning .section:not([data-section-layout="authored"]):has(.cards-account) .default-content-wrapper > h2 {
+  margin-bottom: var(--space-10);
+}
+
+body.planning .section:not([data-section-layout="authored"]):has(.cards-account) .default-content-wrapper > p:last-child {
+  margin-bottom: var(--space-36);
+}
+
+body.planning .cards-account > ul {
+  --card-gap: var(--space-20);
+}
+
+body.planning .cards-account > ul > li {
+  border-top: var(--border-width-thin) solid var(--color-border-default);
+  border-radius: var(--radius-card);
+  padding: var(--space-16);
+}
+
+body.planning .cards-account .cards-account-body {
+  gap: var(--space-16);
+}
+
+body.planning .cards-account .cards-account-body :is(h1, h2, h3, h4, h5, h6) {
+  margin-bottom: var(--space-10);
+}
+
+body.planning .cards-account .cards-account-actions {
+  column-gap: var(--space-24);
+}
+
+@media (width >= 768px) {
+  body.planning .section:not([data-section-layout="authored"]):has(.cards-account) .default-content-wrapper > h2 {
+    font-size: var(--font-size-36);
+    line-height: calc(40 / 36);
+  }
+
+  body.planning .cards-account > ul > li {
+    padding: var(--space-24);
+  }
+}
