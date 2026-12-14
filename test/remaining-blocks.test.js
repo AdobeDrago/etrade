@@ -91,6 +91,14 @@ test('icons support named glyphs, icons inside paragraphs, and omitted media', a
   assert.equal(block.querySelectorAll('.cards-icon-actions').length, 3);
 });
 
+test('icons named after an SVG in /icons render that file as decorative media', async () => {
+  const { block } = await render('cards-icon', row('<p>school</p>', copy) + row('balanced', copy), 'tools');
+  const images = [...block.querySelectorAll('.cards-icon-icon img')];
+  assert.deepEqual(images.map((icon) => icon.getAttribute('src')), ['/icons/school.svg', '/icons/balanced.svg']);
+  assert.ok(images.every((icon) => icon.getAttribute('alt') === ''));
+  assert.equal(block.textContent.includes('school'), false);
+});
+
 test('feature grid columns turn each heading and its copy into a feature, leaving media and captions', async () => {
   const features = '<h3 id="first">First</h3><p>One <sup>a</sup>.</p><h3>Second</h3><p>Two.</p><h3>Third</h3><p>Three.</p>';
   const { block } = await render('columns', row(`${image}<p>Not yet a client? <a href="/open">Open an account today</a></p>`, features), 'feature-grid');

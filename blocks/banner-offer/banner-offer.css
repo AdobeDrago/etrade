@@ -258,16 +258,29 @@ main .section:not([data-section-layout="authored"]).banner-offer-container:has(.
   }
 }
 
+/* Compact fills its section with a full-width dark band; the block itself is unboxed. */
+main .section:not([data-section-layout="authored"]):has(> .banner-offer-wrapper > .banner-offer.compact) {
+  margin-top: var(--space-20);
+  background: var(--color-surface-inverse-raised);
+  padding-block: var(--space-40);
+}
+
 .banner-offer.compact {
-  background: var(--color-surface-inverse);
-  padding: var(--space-24);
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.banner-offer.compact .banner-offer-actions .etrade-action-outline:any-link:not(:hover) {
+  border-color: var(--color-border-control);
+  color: var(--color-text-inverse);
 }
 
 /* Slim content banners keep headline and description together beside the thumbnail. */
 @media (width >= 768px) {
   .banner-offer.compact {
-    grid-template-columns: 56px minmax(0, 1fr) auto;
-    gap: 0 var(--space-32);
+    grid-template-columns: 5rem minmax(0, 48.75rem) minmax(0, 1fr);
+    gap: 0 var(--space-20);
   }
 
   .banner-offer.compact .banner-offer-media {
@@ -275,9 +288,9 @@ main .section:not([data-section-layout="authored"]).banner-offer-container:has(.
   }
 
   .banner-offer.compact .banner-offer-media img {
-    width: 3.5rem;
-    height: 3.5rem;
-    border-radius: var(--radius-medium);
+    width: 5rem;
+    height: 5rem;
+    border-radius: var(--radius-card);
     object-fit: cover;
   }
 
@@ -296,8 +309,9 @@ main .section:not([data-section-layout="authored"]).banner-offer-container:has(.
 
   .banner-offer.compact .banner-offer-actions {
     grid-area: 1 / 3 / span 2;
+    justify-self: end;
+    width: min(11.25rem, 100%);
   }
-
 }
 
 /* Adapt to the space provided by the section, including enlarged text. */
@@ -321,7 +335,7 @@ main .section .banner-offer :is(.banner-offer-heading, .banner-offer-copy, .bann
 }
 
 @container block-layout (width < 22rem) {
-  main .section .banner-offer {
+  main .section .banner-offer:not(.compact) {
     padding-inline: min(var(--space-20), 8%);
   }
 }

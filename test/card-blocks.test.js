@@ -12,8 +12,8 @@ const copy = '<h3 id="authored-title">Authored title</h3><p>Read <a href="/terms
 const image = '<picture><source srcset="/wide.webp" media="(min-width: 900px)"><img src="/image.jpg" alt="Authored image"></picture>';
 const settings = (mode) => `<p>Rate settings</p><p>Mode: ${mode}</p><p>Product: 3100</p><p>Field: advertisedAPY</p><p>Balance: 0</p><p>Override: 0</p><p>Fallback: -.--</p>`;
 
-async function render(name, rows, respond = () => ({ ok: false, status: 503 })) {
-  const { document, window } = parseHTML(`<html><head><meta name="bank-rates-endpoint" content="/phx/pros/apicontent/init/bankRates.json"></head><body><main><div class="section"><div class="${name}">${rows}</div></div></main></body></html>`);
+async function render(name, rows, respond = () => ({ ok: false, status: 503 }), page = '') {
+  const { document, window } = parseHTML(`<html><head><meta name="bank-rates-endpoint" content="/phx/pros/apicontent/init/bankRates.json"></head><body class="${page}"><main><div class="section"><div class="${name}">${rows}</div></div></main></body></html>`);
   window.location = new URL('http://localhost:3000/home');
   window.origin = window.location.origin;
   window.SAMPLE_PAGEVIEWS_AT_RATE = 'off';
@@ -86,6 +86,13 @@ test('account actions use shared native controls without moving inline or legal 
   assert.match(actions.querySelector('a').getAttribute('rel'), /noreferrer/);
   assert.equal(block.querySelector('.cards-account-body a').getAttribute('href'), '/terms');
   assert.equal(block.querySelector('sup').textContent, 'a');
+});
+
+test('planning account cards lead with a filled action', async () => {
+  const { block } = await render('cards-account', row('<h3>Retirement saving</h3><p>Copy.</p><p><a href="/open">Open an account</a></p><p><a href="/learn">Learn more</a></p>'), undefined, 'planning');
+  const actions = [...block.querySelectorAll('.cards-account-actions a')];
+  assert.ok(actions[0].classList.contains('etrade-action-primary'));
+  assert.ok(actions[1].classList.contains('etrade-action-secondary'));
 });
 
 test('account, product and pricing card moves preserve manual zero rates and failure placeholders', async () => {

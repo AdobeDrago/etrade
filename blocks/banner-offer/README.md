@@ -14,9 +14,10 @@ styled actions. Use stable disclosure IDs in `<sup>` when the page uses a disclo
 set; the footer resolves their displayed numbers.
 
 **Banner Offer (Compact)** is the dark horizontal tax feature on Planning. It
-uses an optional thumbnail, heading, description, and outline action. The image
-is hidden on phones; desktop uses the same compact columns as Light while keeping
-a dark surface.
+uses an optional thumbnail, heading, description, and outline action. Its section
+becomes a full-width dark band, so give the block a section of its own. Desktop
+places an 80px thumbnail, the copy, and a light-on-dark action in one row; the
+image is hidden on phones.
 
 ## Shared style system
 

@@ -149,3 +149,61 @@ test('generated transitions follow each source section family without changing n
   assert.equal(main.lastElementChild.dataset.sectionFamily, undefined);
   assert.equal(main.querySelectorAll('.separator').length, 2);
 });
+
+test('planning outlines its Total Wealth View feature and bends below its advisor band, not below articles', async () => {
+  const { document, layout, sections } = await harness('/planning', `
+    <div class="section"><div><div class="hero-dark split"></div></div></div>
+    <div class="section light"><div><div class="columns-feature dark image-right"></div></div></div>
+    <div class="section light"><div><div class="cards-article stages"></div></div></div>
+    <div class="section"><div><div class="columns-feature dark media-first outline band overlap"></div></div></div>
+    <div class="section light"><div><div class="cards-article carousel"></div></div></div>
+    <div class="section light"><div><div class="accordion-faq"></div></div></div>`);
+  layout.default();
+  const main = document.querySelector('main');
+  sections(main);
+  const settings = (block) => Object.fromEntries([...block.children].map((row) => (
+    [...row.children].map((cell) => cell.textContent)
+  )));
+  const transitions = [...main.querySelectorAll(':scope > .section')].map((section) => (
+    section.querySelector('.separator') ? settings(section.querySelector('.separator')) : section.querySelector('div > div > div')?.className
+  ));
+  assert.deepEqual(transitions.map((entry) => (typeof entry === 'string' ? entry.split(' ')[0] : `${entry['First section color']} ${entry['Line break location']}`)), [
+    'hero-dark',
+    'var(--color-surface-inverse) 35%',
+    'columns-feature',
+    'var(--color-surface-page) 65%',
+    'cards-article',
+    'columns-feature',
+    'var(--color-surface-inverse-raised) 35%',
+    'cards-article',
+    'accordion-faq',
+  ]);
+});
+
+test('planning introductions put the heading beside its copy, with an outlined action for ideas', async () => {
+  const { document, layout } = await harness('/planning', `
+    <div class="section"><div class="default-content-wrapper"><h2>Choose accounts</h2><p>Options.</p></div><div><div class="cards-account"></div></div></div>
+    <div class="section"><div class="default-content-wrapper"><h2>Create a plan</h2><p>Skip the <a href="/terms">frustration</a>.</p><p><a href="https://us.etrade.com/etx/pxy/planning">Get started</a></p></div><div><div class="columns feature-grid"></div></div></div>
+    <div class="section"><div class="default-content-wrapper"><h2>Explore tools</h2><p>From retirement to college.</p></div><div><div class="cards-icon tools"></div></div></div>
+    <div class="section"><div class="default-content-wrapper"><h2>Ideas</h2><p>Milestones.</p><p><a href="/life-stages">Explore life stage planning</a></p></div><div><div class="cards-article stages"></div></div></div>`);
+  layout.default();
+  const main = document.querySelector('main');
+  layout.decoratePlanningIntroductions(main);
+  layout.decoratePlanningIntroductions(main);
+  const [choose, create, tools, ideas] = [...main.querySelectorAll('.default-content-wrapper')];
+  assert.equal(choose.classList.contains('planning-intro'), false);
+  [create, tools, ideas].forEach((intro) => {
+    assert.ok(intro.classList.contains('planning-intro'));
+    assert.equal(intro.firstElementChild.tagName, 'H2');
+    assert.equal(intro.querySelectorAll('.planning-intro-copy').length, 1);
+  });
+  assert.equal(create.querySelector('.planning-intro-copy > p a').getAttribute('href'), '/terms');
+  assert.ok(create.querySelector('.planning-intro-actions .etrade-action-primary .etrade-action-lock'));
+  assert.equal(tools.querySelector('.planning-intro-actions'), null);
+  assert.ok(ideas.querySelector('.planning-intro-actions .etrade-action-outline'));
+  const other = await harness('/home', `
+    <div class="section"><div class="default-content-wrapper"><h2>Tools</h2><p>Copy.</p></div><div><div class="cards-icon tools"></div></div></div>`);
+  other.layout.default();
+  other.layout.decoratePlanningIntroductions(other.document.querySelector('main'));
+  assert.equal(other.document.querySelector('.planning-intro'), null);
+});

@@ -10,23 +10,26 @@ export default function decorateSectionBoundaries(main) {
       transitions.push({ previous, firstColor: 'var(--color-surface-inverse-raised)', bend: 50 });
     });
   }
+  const page = [...document.body.classList].find((name) => ['planning', 'brokerage', 'homepage'].includes(name));
+  // Planning outlines the Total Wealth View feature; its band is the advisor feature.
   const outlines = new Map([
-    ['planning', '.cards-icon.planning, .cards-article'],
+    ['planning', '.columns-feature:not(.band)'],
     ['brokerage', '.cards-article'],
     ['homepage', '.widget-calculator, .cards-award'],
-  ]).get([...document.body.classList].find((name) => ['planning', 'brokerage', 'homepage'].includes(name)));
+  ]).get(page);
   if (outlines) {
     main.querySelectorAll(':scope > .section').forEach((previous) => {
       if (previous.querySelector(outlines)) {
         transitions.push({
-          previous, firstColor: 'var(--color-surface-page)', bend: document.body.classList.contains('planning') ? 65 : 50,
+          previous, firstColor: 'var(--color-surface-page)', bend: page === 'planning' ? 65 : 50,
         });
       }
     });
   }
-  if (document.body.classList.contains('homepage')) {
+  const bandBend = new Map([['homepage', 75], ['planning', 35]]).get(page);
+  if (bandBend) {
     main.querySelectorAll(':scope > .section:has(.columns-feature.band)').forEach((previous) => {
-      transitions.push({ previous, firstColor: 'var(--color-surface-inverse-raised)', bend: 75 });
+      transitions.push({ previous, firstColor: 'var(--color-surface-inverse-raised)', bend: bandBend });
     });
   }
   transitions.forEach(({ previous, firstColor, bend }) => {
